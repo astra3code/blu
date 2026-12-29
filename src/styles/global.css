@@ -36,6 +36,16 @@ html {
   }
 }
 
+/* Keep the placeholder neutral when a remote cover is missing. */
+img[src="/logo/x192.png"] {
+  filter: grayscale(1);
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--bg);
+}
+
 body {
   height: 100dvh;
   font-family: var(--font);

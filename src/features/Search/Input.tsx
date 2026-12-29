@@ -37,9 +37,13 @@ export default function () {
 
   function textToSearch(text: string) {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      superInput.focus();
+      return;
+    }
     superInput.value = trimmed;
     superInput.blur();
+    store.nav.search.ref?.scrollTo({ top: 0, behavior: "instant" });
     clearSuggestions();
     setStore((s) => {
       s.search.page = 1;
@@ -192,6 +196,7 @@ export default function () {
         type="button"
         class="clear-search ri-close-line"
         aria-label={t("nd_clear_filters")}
+        onMouseDown={(e) => e.preventDefault()}
         onClick={reset}
       />
       <Show

@@ -88,7 +88,7 @@ const createDefaultConfig = () => ({
   playerCompact: false,
   panelRatio: "2:5" as PanelRatio,
   roundness: "0.4rem",
-  theme: "auto" as "auto" | "light" | "dark",
+  theme: "dark" as "auto" | "light" | "dark",
   persistentShuffle: false,
   durationFilter: "",
   similarContent: false,

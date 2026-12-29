@@ -47,6 +47,7 @@ export default function () {
     <dialog
       id="actionsMenu"
       ref={dialog}
+      onCancel={closeDialog}
       class={{ "is-music": Boolean(isMusic) }}
       onClick={() => !isViewingAuthor() && !isViewingAlbum() && closeDialog()}
     >
@@ -66,7 +67,7 @@ export default function () {
 
       <ul onClick={(e: Event) => e.stopPropagation()}>
         <li class="clxnShelf" tabindex="-1">
-          <LikeButton />
+          <LikeButton menu />
           <Show when={!isNavidrome()}>
             <i
               aria-label={t("library_listen_later")}

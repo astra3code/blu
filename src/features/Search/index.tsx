@@ -1,4 +1,12 @@
-import { createSignal, lazy, Match, onSettled, Show, Switch } from "solid-js";
+import {
+  createSignal,
+  For,
+  lazy,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js";
 import "./Search.css";
 import Results from "./Results";
 import Input from "./Input";
@@ -12,6 +20,12 @@ import HeaderActions from "@components/HeaderActions";
 const About = lazy(() => import("./About"));
 const Changelog = lazy(() => import("./Changelog"));
 const Community = lazy(() => import("./Community"));
+const categories = [
+  ["discover", "home_discover"],
+  ["podcasts", "home_podcasts"],
+  ["favorites", "library_favorites"],
+  ["community", "home_tab_community"],
+] as const;
 const EasyUsageGuide = lazy(() => import("./EasyUsageGuide"));
 
 type HelpTab = "about" | "guide" | "changelog";
@@ -21,7 +35,8 @@ export default function () {
   let help!: HTMLDialogElement;
   const [helpTab, setHelpTab] = createSignal<HelpTab>("guide");
   const [showHelp, setShowHelp] = createSignal(false);
-  const [community, setCommunity] = createSignal(false);
+  const [category, setCategory] =
+    createSignal<(typeof categories)[number][0]>("discover");
   const isSearching = () =>
     Boolean(store.search.isLoading || store.search.query);
 
@@ -40,7 +55,8 @@ export default function () {
   return (
     <section class="search" ref={searchRef}>
       <header class="sticky-bar">
-        <HeaderNav title={<p>{t("nav_search")}</p>} />
+        <HeaderNav />
+        <Input />
         <button
           class="help-button ri-information-line"
           type="button"
@@ -51,51 +67,43 @@ export default function () {
         <HeaderActions />
       </header>
 
-      <div class="searchDock">
-        <Input />
-        <Show when={isSearching() || store.config.searchFilter !== "all"}>
-          <Filters />
-        </Show>
-      </div>
+      <Show when={isSearching() || store.config.searchFilter !== "all"}>
+        <Filters />
+      </Show>
 
       <Show
         when={isSearching()}
         fallback={
           <div class="listening-home">
-            <Show
-              when={!community()}
-              fallback={
-                <>
-                  <button
-                    class="home-link"
-                    type="button"
-                    onClick={() => setCommunity(false)}
-                  >
-                    <i class="ri-arrow-left-s-line" aria-hidden="true" />
-                    {t("nav_search")}
-                  </button>
-                  <Community />
-                </>
-              }
-            >
-              <Home
-                openHelp={() => {
-                  setHelpTab("guide");
-                  openHelp();
-                }}
-              />
-              <button
-                class="home-link"
-                type="button"
-                onClick={() => {
-                  setCommunity(true);
-                  searchRef.scrollTop = 0;
-                }}
+            <div>
+              <h1>{t("home_browse")}</h1>
+              <div
+                class="browse-tabs"
+                role="group"
+                aria-label={t("home_browse")}
               >
-                <i class="ri-user-heart-fill" aria-hidden="true" />
-                {t("home_tab_community")}
-                <i class="ri-arrow-right-s-line" aria-hidden="true" />
-              </button>
+                <For each={categories}>
+                  {([id, label]) => (
+                    <Show
+                      when={
+                        id !== "favorites" ||
+                        store.config.librarySections.favorites
+                      }
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={category() === id ? "true" : "false"}
+                        onClick={() => setCategory(id)}
+                      >
+                        {t(label)}
+                      </button>
+                    </Show>
+                  )}
+                </For>
+              </div>
+            </div>
+            <Show when={category() !== "community"} fallback={<Community />}>
+              <Home category={category()} />
             </Show>
           </div>
         }

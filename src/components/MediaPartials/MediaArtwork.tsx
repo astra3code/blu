@@ -3,12 +3,17 @@ import { store, setStore } from "@stores";
 export default function () {
   let imgRef!: HTMLImageElement;
 
-  function handler() {
+  function tryFallback() {
+    const src = imgRef.src;
+    if (src.endsWith("/logo/x192.png")) return;
+    const next = src.includes("maxresdefault")
+      ? src
+          .replace("maxresdefault", "mqdefault")
+          .replace(".webp", ".jpg")
+          .replace("vi_webp", "vi")
+      : "/logo/x192.png";
     setStore((s) => {
-      s.player.mediaArtwork = imgRef.src
-        .replace("maxres", "mq")
-        .replace(".webp", ".jpg")
-        .replace("vi_webp", "vi");
+      s.player.mediaArtwork = next;
     });
   }
 
@@ -24,11 +29,14 @@ export default function () {
           : "ytify"
       }
       onLoad={() => {
-        if (imgRef.naturalWidth === 120) handler();
+        if (
+          imgRef.src.includes("i.ytimg.com") &&
+          imgRef.naturalWidth === 120 &&
+          imgRef.naturalHeight === 90
+        )
+          tryFallback();
       }}
-      onError={() => {
-        if (imgRef.src.includes("max")) handler();
-      }}
+      onError={tryFallback}
     />
   );
 }

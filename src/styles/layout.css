@@ -270,10 +270,17 @@ section > header {
 
 /* --- App NavBar --- */
 nav.app-navbar {
+  position: relative;
+  &:not(.miniplayer + nav)::before {
+    content: "";
+    position: absolute;
+    inset: -2rem 0 100%;
+    pointer-events: none;
+    background: linear-gradient(transparent, var(--bg));
+  }
   display: flex;
   flex: none;
   align-items: stretch;
-  border-top: var(--border);
   background: var(--trueBg);
   padding: 0 var(--size-2) max(var(--size-1), env(safe-area-inset-bottom, 0px));
 
@@ -288,18 +295,20 @@ nav.app-navbar {
     font-size: var(--font-size-0);
     font-weight: 600;
     color: var(--muted);
-    border-top: 3px solid transparent;
     padding: var(--size-1) 0;
     &:hover {
       color: var(--text);
     }
     &[aria-current="page"] {
-      color: var(--accent);
-      border-color: currentColor;
+      color: var(--text);
+      i,
+      svg {
+        color: var(--accent);
+      }
     }
   }
   i {
-    font-size: 1.3rem;
+    font-size: 1.45rem;
     line-height: 1;
   }
   span {
@@ -309,11 +318,7 @@ nav.app-navbar {
 
 /* --- Main content area & Dual-Panel Shell --- */
 main {
-  color: color-mix(
-    in srgb,
-    oklch(from var(--source) 50% calc(c * var(--chroma)) h),
-    var(--text) 80%
-  );
+  color: var(--text);
   display: flex;
   height: 100dvh;
   width: 100vw;
@@ -452,20 +457,15 @@ main {
       cursor: pointer;
 
       > header.topShelf {
-        flex-direction: column;
-        align-items: center;
-        padding: 0;
-
-        > p,
-        .player-compact-toggle {
-          display: none;
-        }
-
-        .topShelf-actions {
-          display: contents;
+        display: none;
+      }
+      .cover-stage {
+        display: contents;
+        img.is-music {
+          width: 48px;
+          height: 48px;
         }
       }
-
       article {
         justify-content: flex-start;
         align-items: center;
@@ -497,11 +497,13 @@ main {
         align-items: center;
         justify-content: center;
         gap: var(--size-1);
+        flex-wrap: nowrap;
+        flex-shrink: 0;
         margin: 0;
         width: 100%;
 
         button,
-        i {
+        > i {
           display: flex;
           align-items: center;
           justify-content: center;
@@ -515,7 +517,7 @@ main {
         }
 
         #playButton {
-          transform: scale(1.25);
+          font-size: 2.6rem !important;
         }
 
         select {

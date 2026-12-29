@@ -22,7 +22,6 @@ const Controls = lazy(() => import("./Controls"));
 
 export default function () {
   let playerSection!: HTMLDivElement;
-  let headerRef!: HTMLElement;
   const [showLyrics, setShowLyrics] = createSignal(false);
 
   function updateBackgroundGeometry(progress: number) {
@@ -114,9 +113,22 @@ export default function () {
     },
   );
 
-  function getContext() {
-    const { id } = store.player.context;
-    return id;
+  createEffect(
+    () => store.player.isMusic,
+    (music) => {
+      if (!music) setShowLyrics(false);
+    },
+  );
+
+  function minimize() {
+    if (showLyrics()) {
+      setShowLyrics(false);
+      return;
+    }
+    const right = playerSection
+      .closest("main")
+      ?.querySelector<HTMLElement>(".right-panel");
+    right?.scrollIntoView({ block: "nearest", inline: "start" });
   }
 
   function handleRailClick(e: MouseEvent) {
@@ -139,34 +151,65 @@ export default function () {
         <div class="bg-pane" />
       </Show>
 
-      <header class="topShelf" ref={headerRef}>
-        <p>
-          <Show when={store.player.context.src}>
-            <Show
-              when={store.player.context.src === "queue"}
-              fallback={t("player_from", getContext())}
-            >
-              {getContext()}
-            </Show>
-          </Show>
+      <header class="topShelf">
+        <button
+          type="button"
+          class="player-back tooltip-left"
+          aria-label={t(showLyrics() ? "close" : "player_minimize")}
+          onClick={minimize}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            width="23"
+            height="23"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M20 12H4m7-7-7 7 7 7" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          class={[
+            "player-compact-toggle tooltip-left",
+            store.config.playerCompact
+              ? "ri-arrow-right-s-line"
+              : "ri-arrow-left-s-line",
+          ]}
+          aria-label={t(
+            store.config.playerCompact ? "player_expand" : "player_minimize",
+          )}
+          onClick={() =>
+            setConfig("playerCompact", !store.config.playerCompact)
+          }
+        />
+        <p
+          title={
+            store.player.context.id
+              ? t("player_from", store.player.context.id)
+              : undefined
+          }
+        >
+          {t(showLyrics() ? "player_lyrics" : "player_now_playing")}
         </p>
-
-        <div class="topShelf-actions">
-          <i
-            aria-label={
-              store.config.playerCompact ? "Expand player" : "Compact player"
-            }
-            class={[
-              "player-compact-toggle",
-              store.config.playerCompact
-                ? "ri-arrow-right-s-line"
-                : "ri-arrow-left-s-line",
-            ]}
-            onClick={() =>
-              setConfig("playerCompact", !store.config.playerCompact)
-            }
-          />
-        </div>
+        <button
+          type="button"
+          class="player-more"
+          aria-label={t("player_more")}
+          aria-haspopup="dialog"
+          disabled={!store.player.stream.id}
+          onClick={() =>
+            setStore((s) => {
+              s.actionsMenu = s.player.stream;
+            })
+          }
+        >
+          <i aria-hidden="true" class="ri-more-2-fill" />
+        </button>
       </header>
 
       <article>
@@ -174,7 +217,7 @@ export default function () {
           <Video />
         </Show>
 
-        <Show when={showLyrics()}>
+        <Show when={showLyrics() && store.player.isMusic}>
           <Lyrics onClose={() => setShowLyrics(false)} />
         </Show>
 
@@ -182,10 +225,12 @@ export default function () {
           when={
             (!store.player.isWatching || store.player.isMusic) &&
             store.config.loadImage &&
-            !showLyrics()
+            !(showLyrics() && store.player.isMusic)
           }
         >
-          <MediaArtwork />
+          <div class="cover-stage">
+            <MediaArtwork />
+          </div>
         </Show>
 
         <MediaDetails />

@@ -30,7 +30,7 @@ import {
   getLibraryAlbums,
 } from "@modules/library";
 import { player } from "@modules/playback";
-import { applyPanelRatio, cssVar, themer } from "@modules/theme";
+import { applyPanelRatio, cssVar } from "@modules/theme";
 import { checkSponsorBlock, clearSponsorSegments } from "@modules/sponsorBlock";
 
 export const params = new URL(
@@ -471,6 +471,12 @@ export function updateParam(param: Params, value?: string, push = false) {
   }
 }
 
+export function shuffleQueue() {
+  setStore((s) => {
+    s.queue.list = shuffle(s.queue.list);
+  });
+}
+
 export function playNext() {
   const { stream } = store.player;
   const { list } = store.queue;
@@ -669,9 +675,6 @@ createRoot(() => {
       });
     clearTimeout(historyTimeoutId);
   };
-  if (typeof audio.addEventListener === "function") {
-    audio.addEventListener("loadeddata", () => themer());
-  }
 
   let isPlayable = false;
   const playableCheckerID = setInterval(() => {
@@ -707,12 +710,6 @@ createRoot(() => {
 
   let lastNdTick = -1;
   audio.ontimeupdate = () => {
-    if (
-      typeof document !== "undefined" &&
-      document.activeElement?.matches('input[type="range"]')
-    )
-      return;
-
     const { lrcSync, fullDuration, isMusic } = store.player;
 
     // Lyrics

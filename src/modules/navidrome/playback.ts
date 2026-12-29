@@ -1,5 +1,4 @@
 import { setStore, store } from "@stores";
-import { themer } from "@modules/theme";
 import {
   fetchLyricsBySongId,
   fetchSimilarSongs,
@@ -100,7 +99,6 @@ export async function playNavidromeTrack(ndId: string): Promise<void> {
   delete store.player.audio.dataset.retried;
   store.player.audio.src = streamUrl;
   store.player.audio.play().catch(() => {});
-  themer();
 }
 
 export function recordNavidromePlay(track: TrackItem): void {

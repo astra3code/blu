@@ -1,7 +1,13 @@
 import { createSignal, onSettled, Show } from "solid-js";
 import "./Queue.css";
-import { store, setStore, t, totalQueueDuration, openSubView } from "@stores";
-import { shuffle } from "@utils";
+import {
+  store,
+  setStore,
+  t,
+  totalQueueDuration,
+  openSubView,
+  shuffleQueue,
+} from "@stores";
 import List from "./List";
 import Dropdown from "./Dropdown";
 import HeaderNav from "@components/HeaderNav";
@@ -79,11 +85,7 @@ export default function () {
               type="button"
               class="ri-shuffle-line"
               aria-label={t("queue_shuffle")}
-              onClick={() => {
-                setStore((s) => {
-                  s.queue.list = shuffle(s.queue.list);
-                });
-              }}
+              onClick={shuffleQueue}
             />
           </Show>
           <Show when={store.queue.list.length || removeMode()}>
