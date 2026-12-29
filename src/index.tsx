@@ -129,6 +129,14 @@ export default function App() {
         target?.tagName === "TEXTAREA" ||
         target?.tagName === "SELECT" ||
         target?.isContentEditable ||
+        e.defaultPrevented ||
+        e.altKey ||
+        e.ctrlKey ||
+        e.metaKey ||
+        ((e.key === " " || e.key === "Enter") &&
+          target?.closest(
+            'button, a, summary, [role="button"], [role="checkbox"], [role="switch"]',
+          )) ||
         document.querySelector("dialog[open]")
       ) {
         return;

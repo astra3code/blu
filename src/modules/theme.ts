@@ -38,7 +38,7 @@ const palette = {
     multiplier: "1.1",
   },
   dark: {
-    bg: "#000",
+    bg: "#0b1424",
     text: "#fff",
     multiplier: "0.9",
   },
@@ -58,6 +58,7 @@ function colorInjector(
     if (Math.abs(r - g) < 10 && Math.abs(g - b) < 10) cssVar("--chroma", "0");
     else cssVar("--chroma", "1");
 
+    cssVar("color-scheme", scheme);
     cssVar("--trueBg", scheme === "light" ? "var(--scheme)" : "var(--bg)");
 
     cssVar("--source", accentDarkener(r, g, b));

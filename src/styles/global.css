@@ -63,3 +63,8 @@ i {
   cursor: pointer;
   position: relative;
 }
+
+:where(button, a, summary, select, input, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

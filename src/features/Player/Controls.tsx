@@ -42,6 +42,7 @@ export default function (_: {
       <span class="slider">
         <input
           type="range"
+          aria-label={t("player_position")}
           value={store.player.currentTime}
           max={store.player.fullDuration}
           ref={slider}

@@ -1,4 +1,4 @@
-/* --- Floating MiniPlayer (Portrait Only) --- */
+/* --- MiniPlayer (Portrait Only) --- */
 .miniplayer {
   position: relative;
   width: 100%;
@@ -17,7 +17,7 @@
 
   &,
   * {
-    transition: all 0.4s ease;
+    transition: background-color 0.2s ease;
   }
 
   img {
@@ -34,7 +34,7 @@
     aspect-ratio: 1;
   }
 
-  button,
+  button:not(.open-player),
   i {
     background: none;
     border: none;
@@ -42,7 +42,9 @@
     font-size: var(--size-5);
     aspect-ratio: 1;
     padding: 0;
-    margin: 0 var(--size-1);
+    margin: 0;
+    min-width: 44px;
+    min-height: 44px;
     transition: transform 0.4s;
 
     &:active {
@@ -54,8 +56,8 @@
     display: flex;
     align-items: center;
     font-size: var(--size-7);
-    margin-left: var(--size-2);
-    margin-right: var(--size-2);
+    justify-content: center;
+    color: var(--accent);
   }
 
   .ri-heart-line,
@@ -63,58 +65,41 @@
     font-size: var(--size-6);
   }
 
-  .mediaDetails {
-    width: 100%;
+  .open-player {
+    flex: 1;
     overflow: hidden;
-    pointer-events: none;
-    margin-left: var(--size-2);
-
-    a {
-      font-weight: var(--font-weight-6);
-      font-size: var(--font-size-2);
+    text-align: start;
+    padding: 0 var(--size-2);
+    min-height: 44px;
+    span,
+    strong {
       display: block;
-    }
-
-    a,
-    p {
+      overflow: hidden;
       white-space: nowrap;
-      overflow: clip;
       text-overflow: ellipsis;
-      color: var(--text);
     }
-
-    p {
-      font-size: calc(var(--size-6) / 2);
-      font-weight: var(--font-weight-5);
-      opacity: 90%;
+    span {
+      font-size: 0.84rem;
+      color: var(--muted);
     }
   }
 
   progress {
     position: absolute;
-    z-index: -1;
-    top: 0;
+    bottom: 0;
     left: 0;
     width: 100%;
-    height: 100%;
-    background-color: transparent;
+    height: 3px;
     appearance: none;
-    border: none;
-
+    background: var(--onBg2);
     &::-webkit-progress-bar {
-      background: transparent;
+      background: var(--onBg2);
     }
-
-    &::-moz-progress-bar {
-      background: linear-gradient(transparent, var(--onBg2));
-      border-bottom: var(--border-size-1) solid var(--text2);
-      transition: all 1s linear;
-    }
-
     &::-webkit-progress-value {
-      background: linear-gradient(transparent, var(--onBg2));
-      border-bottom: var(--border-size-1) solid var(--text2);
-      transition: all 1s linear;
+      background: var(--accent);
+    }
+    &::-moz-progress-bar {
+      background: var(--accent);
     }
   }
 }

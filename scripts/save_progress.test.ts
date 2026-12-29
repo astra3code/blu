@@ -5,7 +5,11 @@ if (typeof (globalThis as any).location === "undefined") {
 if (typeof (globalThis as any).history === "undefined") {
   (globalThis as any).history = {
     state: {},
-    replaceState: () => {},
+    // updateParam re-reads the browser URL before each change.
+    replaceState: (state: unknown, _title: string, url: string) => {
+      (history as { state: unknown }).state = state;
+      location.href = new URL(url, location.href).href;
+    },
   };
 }
 if (typeof (globalThis as any).document === "undefined") {
@@ -38,7 +42,14 @@ if (typeof (globalThis as any).navigator === "undefined") {
 }
 
 import { describe, expect, test, beforeEach } from "bun:test";
-import { store, setStore, params, updateParam } from "../src/store";
+import {
+  store,
+  setStore,
+  params,
+  updateParam,
+  clearSearch,
+  getSearchResults,
+} from "../src/store";
 import { applyMetadata } from "../src/modules/playback";
 import {
   getSavedProgress,
@@ -81,6 +92,34 @@ describe("player save progress and URL params", () => {
     expect(store.player.saveProgress).toBe(false);
     expect(params.has("s")).toBe(false);
     expect(params.has("t")).toBe(false);
+  });
+
+  test("clearing a search keeps playback parameters and ignores late results", async () => {
+    updateParam("s", "episode");
+    updateParam("t", "60");
+    const original = globalThis.fetch;
+    let resolve!: (response: Response) => void;
+    const response = new Promise<Response>((done) => {
+      resolve = done;
+    });
+    globalThis.fetch = (() => response) as unknown as typeof fetch;
+    try {
+      const pending = getSearchResults(true, "ocean", "album");
+      expect(params.get("q")).toBe("ocean");
+      expect(params.get("f")).toBe("album");
+      clearSearch();
+      resolve(Response.json([{ id: "late", type: "album" }]));
+      await pending;
+      expect(store.search.results).toEqual([]);
+      expect(store.search.query).toBe("");
+      expect(store.search.isLoading).toBe(false);
+      expect(params.has("q")).toBe(false);
+      expect(params.has("f")).toBe(false);
+      expect(params.get("s")).toBe("episode");
+      expect(params.get("t")).toBe("60");
+    } finally {
+      globalThis.fetch = original;
+    }
   });
 
   test("enabling save progress adds ?s= and ?t= params", () => {

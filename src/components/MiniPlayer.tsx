@@ -1,11 +1,7 @@
 import { lazy, Show } from "solid-js";
-import { store, setStore } from "@stores";
-import {
-  LikeButton,
-  MediaDetails,
-  PlayButton,
-  PlayNextButton,
-} from "./MediaPartials";
+import { stripTopic } from "@utils";
+import { store, setStore, t } from "@stores";
+import { LikeButton, PlayButton, PlayNextButton } from "./MediaPartials";
 
 const MediaArtwork = lazy(
   () => import("@components/MediaPartials/MediaArtwork"),
@@ -17,7 +13,7 @@ export default function () {
       class="miniplayer"
       onClick={(e) => {
         const target = e.target as HTMLElement;
-        if (!target.closest("button")) {
+        if (!target.closest("button:not(.open-player)")) {
           setStore((s) => {
             s.nav.player.state = true;
           });
@@ -29,6 +25,7 @@ export default function () {
       }}
     >
       <progress
+        aria-label={t("player_position")}
         value={(
           store.player.currentTime / store.player.fullDuration || 0
         ).toFixed(3)}
@@ -36,7 +33,10 @@ export default function () {
       <Show when={store.config.loadImage}>
         <MediaArtwork />
       </Show>
-      <MediaDetails />
+      <button type="button" class="open-player">
+        <strong>{store.player.status || store.player.stream.title}</strong>
+        <span>{stripTopic(store.player.stream.author || "")}</span>
+      </button>
       <PlayButton />
       <Show when={store.queue.list.length} fallback={<LikeButton />}>
         <PlayNextButton />

@@ -1,18 +1,11 @@
-import {
-  createMemo,
-  createSignal,
-  lazy,
-  Match,
-  onSettled,
-  Show,
-  Switch,
-} from "solid-js";
+import { createSignal, lazy, Match, onSettled, Show, Switch } from "solid-js";
 import "./Search.css";
 import Results from "./Results";
 import Input from "./Input";
 import { store, setStore, t } from "@stores";
 import Filters from "./Filters";
-import ChoiceChips, { type ChoiceChipOption } from "@components/ChoiceChips";
+import Home from "./Home";
+import ChoiceChips from "@components/ChoiceChips";
 import HeaderNav from "@components/HeaderNav";
 import HeaderActions from "@components/HeaderActions";
 
@@ -21,34 +14,16 @@ const Changelog = lazy(() => import("./Changelog"));
 const Community = lazy(() => import("./Community"));
 const EasyUsageGuide = lazy(() => import("./EasyUsageGuide"));
 
-type HomeTab = "about" | "guide" | "changelog" | "community";
+type HelpTab = "about" | "guide" | "changelog";
 
 export default function () {
   let searchRef!: HTMLElement;
-  const [homeTab, setHomeTab] = createSignal<HomeTab>("about");
-
-  const homeTabs = createMemo<ChoiceChipOption<HomeTab>[]>(() => [
-    {
-      value: "about",
-      label: t("home_tab_about"),
-      icon: "ri-information-line",
-    },
-    {
-      value: "guide",
-      label: t("about_learn_more"),
-      icon: "ri-compass-3-line",
-    },
-    {
-      value: "changelog",
-      label: t("home_tab_changelog"),
-      icon: "ri-signpost-line",
-    },
-    {
-      value: "community",
-      label: t("home_tab_community"),
-      icon: "ri-user-heart-fill",
-    },
-  ]);
+  let help!: HTMLDialogElement;
+  const [helpTab, setHelpTab] = createSignal<HelpTab>("guide");
+  const [showHelp, setShowHelp] = createSignal(false);
+  const [community, setCommunity] = createSignal(false);
+  const isSearching = () =>
+    Boolean(store.search.isLoading || store.search.query);
 
   onSettled(() => {
     setStore((s) => {
@@ -57,65 +32,115 @@ export default function () {
     searchRef.scrollIntoView();
   });
 
-  const isSearching = () =>
-    Boolean(
-      store.search.isLoading ||
-      store.search.query ||
-      store.search.results.length > 0,
-    );
-
-  const handleSelectTab = (tab: HomeTab) => {
-    setHomeTab(tab);
-    if (isSearching()) {
-      setStore((s) => {
-        s.search.query = "";
-        s.search.results = [];
-        s.search.isLoading = false;
-      });
-    }
-  };
+  function openHelp() {
+    setShowHelp(true);
+    help.showModal();
+  }
 
   return (
     <section class="search" ref={searchRef}>
       <header class="sticky-bar">
         <HeaderNav title={<p>{t("nav_search")}</p>} />
+        <button
+          class="help-button ri-information-line"
+          type="button"
+          aria-label={t("home_help")}
+          aria-haspopup="dialog"
+          onClick={openHelp}
+        />
         <HeaderActions />
       </header>
 
       <div class="searchDock">
-        <form class="superInputContainer">
-          <Input />
-        </form>
-        <Filters />
+        <Input />
+        <Show when={isSearching() || store.config.searchFilter !== "all"}>
+          <Filters />
+        </Show>
       </div>
-
-      <ChoiceChips
-        class="homeTabs"
-        options={homeTabs()}
-        value={isSearching() ? null : homeTab()}
-        onSelect={handleSelectTab}
-        name="home-tabs"
-        ariaLabel={t("nav_search")}
-      />
 
       <Show
         when={isSearching()}
         fallback={
-          <Switch fallback={<About />}>
-            <Match when={homeTab() === "guide"}>
-              <EasyUsageGuide />
-            </Match>
-            <Match when={homeTab() === "changelog"}>
-              <Changelog />
-            </Match>
-            <Match when={homeTab() === "community"}>
-              <Community />
-            </Match>
-          </Switch>
+          <div class="listening-home">
+            <Show
+              when={!community()}
+              fallback={
+                <>
+                  <button
+                    class="home-link"
+                    type="button"
+                    onClick={() => setCommunity(false)}
+                  >
+                    <i class="ri-arrow-left-s-line" aria-hidden="true" />
+                    {t("nav_search")}
+                  </button>
+                  <Community />
+                </>
+              }
+            >
+              <Home
+                openHelp={() => {
+                  setHelpTab("guide");
+                  openHelp();
+                }}
+              />
+              <button
+                class="home-link"
+                type="button"
+                onClick={() => {
+                  setCommunity(true);
+                  searchRef.scrollTop = 0;
+                }}
+              >
+                <i class="ri-user-heart-fill" aria-hidden="true" />
+                {t("home_tab_community")}
+                <i class="ri-arrow-right-s-line" aria-hidden="true" />
+              </button>
+            </Show>
+          </div>
         }
       >
         <Results />
       </Show>
+
+      <dialog
+        class="home-help"
+        ref={help}
+        aria-label={t("home_help")}
+        onClose={() => setShowHelp(false)}
+      >
+        <div class="help-heading">
+          <h2>{t("home_help")}</h2>
+          <button
+            type="button"
+            class="ri-close-large-line"
+            aria-label={t("close")}
+            onClick={() => help.close()}
+          />
+        </div>
+        <Show when={showHelp()}>
+          <ChoiceChips<HelpTab>
+            class="homeTabs"
+            name="help-tabs"
+            ariaLabel={t("home_help")}
+            value={helpTab()}
+            onSelect={setHelpTab}
+            options={[
+              { value: "guide", label: t("about_learn_more") },
+              { value: "about", label: t("home_tab_about") },
+              { value: "changelog", label: t("home_tab_changelog") },
+            ]}
+          />
+          <Switch fallback={<EasyUsageGuide />}>
+            <Match when={helpTab() === "about"}>
+              <About />
+            </Match>
+            <Match when={helpTab() === "changelog"}>
+              <Changelog />
+            </Match>
+          </Switch>
+        </Show>
+      </dialog>
     </section>
   );
 }

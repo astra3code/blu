@@ -1,4 +1,4 @@
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 import {
   store,
   setStore,
@@ -8,57 +8,87 @@ import {
   setConfig,
 } from "@stores";
 
-const FILTER_OPTIONS: ReadonlyArray<{ value: string; label: TranslationKeys }> =
-  [
-    { value: "all", label: "search_filter_all" },
-    { value: "relevance", label: "search_filter_videos" },
-    { value: "upload_date", label: "search_filter_date" },
-    { value: "view_count", label: "search_filter_views" },
-    { value: "playlist", label: "search_filter_playlists" },
-    { value: "channel", label: "search_filter_channels" },
-    { value: "song", label: "search_filter_music_songs" },
-    { value: "album", label: "search_filter_music_albums" },
-    { value: "artist", label: "search_filter_music_artists" },
-  ];
+const types = [
+  ["all", "search_filter_all"],
+  ["relevance", "search_videos"],
+  ["song", "search_filter_music_songs"],
+] as const;
+const more = [
+  ["playlist", "search_filter_playlists"],
+  ["channel", "search_filter_channels"],
+  ["album", "search_filter_music_albums"],
+  ["artist", "search_filter_music_artists"],
+] as const;
+const order = [
+  ["relevance", "search_filter_videos"],
+  ["upload_date", "search_newest"],
+  ["view_count", "search_popular"],
+] as const;
 
-export default function () {
+export default function Filters() {
+  const active = () => store.config.searchFilter;
+  const videos = () => order.some(([key]) => key === active());
+  const extra = () => more.some(([key]) => key === active());
+
   function selectFilter(value: string) {
-    if (store.config.searchFilter === value) return;
-    store.search.observer.disconnect();
-    const inputEl = document.querySelector<HTMLInputElement>(".superInput");
-    const nextQuery = (inputEl?.value ?? store.search.query).trim();
+    if (!value || active() === value) return;
+    const input = document.querySelector<HTMLInputElement>(".superInput");
+    const query = (input?.value ?? store.search.query).trim();
+    setConfig("searchFilter", value);
+    if (!query) {
+      updateParam("f", value === "all" ? "" : value);
+      return;
+    }
     setStore((s) => {
       s.search.page = 1;
       s.search.results = [];
-      if (nextQuery) s.search.query = nextQuery;
     });
-    setConfig("searchFilter", value);
-    updateParam("f", value === "all" ? "" : value);
-
-    // Pass both the current DOM input value and the new filter explicitly:
-    // Input onInput doesn't write store.search.query per keystroke, and Solid 2.0
-    // batches setStore writes so reading store values right after can be stale.
-    void getSearchResults(true, nextQuery, value);
+    void getSearchResults(true, query, value);
   }
 
   return (
-    <div class="searchFilters" role="radiogroup" aria-label={t("nav_search")}>
-      <For each={FILTER_OPTIONS}>
-        {(opt) => {
-          const isActive = () => store.config.searchFilter === opt.value;
-          return (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={isActive() ? "true" : "false"}
-              class={["filterChip", { active: isActive() }]}
-              onClick={() => selectFilter(opt.value)}
-            >
-              {t(opt.label)}
-            </button>
-          );
-        }}
+    <div class="searchFilters" role="group" aria-label={t("search_type")}>
+      <For each={types}>
+        {([key, label]) => (
+          <button
+            type="button"
+            class="filterChip"
+            aria-pressed={
+              (key === "relevance" ? videos() : active() === key)
+                ? "true"
+                : "false"
+            }
+            onClick={() => selectFilter(key)}
+          >
+            {t(label)}
+          </button>
+        )}
       </For>
+      <select
+        class={["filterChip", { active: extra() }]}
+        value={extra() ? active() : ""}
+        aria-label={t("search_more")}
+        onChange={(e) => selectFilter(e.currentTarget.value)}
+      >
+        <option value="" disabled>
+          {t("search_more")}
+        </option>
+        <For each={more}>
+          {([key, label]) => <option value={key}>{t(label)}</option>}
+        </For>
+      </select>
+      <Show when={videos()}>
+        <select
+          class="video-order"
+          value={active()}
+          aria-label={t("search_sort")}
+          onChange={(e) => selectFilter(e.currentTarget.value)}
+        >
+          <For each={order}>
+            {([key, label]) => <option value={key}>{t(label)}</option>}
+          </For>
+        </select>
+      </Show>
     </div>
   );
 }

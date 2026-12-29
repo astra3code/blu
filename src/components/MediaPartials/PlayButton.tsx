@@ -17,7 +17,11 @@ export default function () {
         if (stream.id && playbackState === "playing") audio.pause();
         else audio.play();
       }}
-      aria-label={t("player_play_button")}
+      aria-label={t(
+        store.player.playbackState === "playing"
+          ? "player_pause"
+          : "player_play_button",
+      )}
     ></button>
   );
 }

@@ -394,10 +394,6 @@ async function fetchFromInstance(
         .filter((item): item is YTItem | YTListItem => item !== null);
     }
 
-    if (items.length === 0) {
-      throw new Error("No valid search results");
-    }
-
     return items;
   } finally {
     clearTimeout(timeoutId);
@@ -416,6 +412,7 @@ export async function fetchInvidiousSearch(
 ): Promise<(YTItem | YTListItem)[]> {
   const instances = getOrderedInstances();
   let lastError: unknown = null;
+  let sawEmpty = false;
 
   for (const instance of instances) {
     if (signal?.aborted) {
@@ -423,6 +420,12 @@ export async function fetchInvidiousSearch(
     }
     try {
       const items = await fetchFromInstance(instance, query, filter, signal);
+      // An empty response may be instance-specific. Preserve failover while
+      // distinguishing valid empty results from a complete network failure.
+      if (!items.length) {
+        sawEmpty = true;
+        continue;
+      }
       lastWorkingInstance = instance;
       return items;
     } catch (err) {
@@ -431,6 +434,7 @@ export async function fetchInvidiousSearch(
     }
   }
 
+  if (sawEmpty) return [];
   throw lastError instanceof Error
     ? lastError
     : new Error("All search instances failed");

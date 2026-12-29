@@ -459,6 +459,10 @@ export function deleteCollection(name: string) {
 }
 
 export const metaUpdater = (key: string, remove?: boolean) => {
+  // Home and Library both display counts backed by non-reactive local storage.
+  setStore((s) => {
+    s.libraryUpdated++;
+  });
   // The cached collection is device-local, so it is neither synced nor tracked.
   if (key === CACHED_COLLECTION) return;
 

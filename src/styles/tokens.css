@@ -36,6 +36,8 @@
     var(--text) 75%
   );
   --trueBg: var(--bg);
+  --accent: light-dark(#174fc0, #94ccff);
+  --muted: color-mix(in srgb, var(--text) 74%, var(--bg));
 
   --borderColor: oklch(from var(--text) l c h / 0.2);
   --border: var(--border-size-1) solid var(--borderColor);

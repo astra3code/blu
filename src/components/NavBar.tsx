@@ -1,88 +1,31 @@
-import { Show } from "solid-js";
-import { store, openSubView, t, getList } from "@stores";
-import { fetchCollection } from "@modules/library";
+import { For, Show } from "solid-js";
+import { store, t } from "@stores";
+import { handleNavClick } from "./HeaderNav";
+
+const destinations = [
+  { id: "queue", icon: "ri-order-play-fill", label: "nav_queue" },
+  { id: "search", icon: "ri-search-2-line", label: "nav_search" },
+  { id: "library", icon: "ri-archive-stack-line", label: "nav_library" },
+  { id: "navidrome", icon: "ri-server-line", label: "nav_navidrome" },
+] as const;
 
 export default function NavBar() {
   return (
     <nav class="app-navbar">
-      <i
-        aria-label={t("nav_queue")}
-        class={["ri-order-play-fill", { on: store.nav.active === "queue" }]}
-        onClick={() => {
-          if (store.nav.active === "queue") {
-            store.nav.queue.ref?.scrollIntoView({ behavior: "smooth" });
-          } else {
-            openSubView("queue");
-          }
-        }}
-      ></i>
-
-      <i
-        aria-label={t("nav_search")}
-        class={[
-          "ri-search-2-" + (store.nav.active === "search" ? "fill" : "line"),
-          { on: store.nav.active === "search" },
-        ]}
-        onClick={() => {
-          if (store.nav.active === "search") {
-            store.nav.search.ref?.scrollIntoView({ behavior: "smooth" });
-          } else {
-            openSubView("search");
-          }
-        }}
-      ></i>
-
-      <i
-        aria-label={t("nav_library")}
-        class={[
-          "ri-archive-stack-" +
-            (store.nav.active === "library" ? "fill" : "line"),
-          { on: store.nav.active === "library" },
-        ]}
-        onClick={() => {
-          if (store.nav.active === "library") {
-            store.nav.library.ref?.scrollIntoView({ behavior: "smooth" });
-          } else {
-            openSubView("library");
-          }
-        }}
-      ></i>
-
-      <Show when={store.config.navidrome}>
-        <i
-          aria-label={t("nav_navidrome")}
-          class={[
-            "ri-server-" + (store.nav.active === "navidrome" ? "fill" : "line"),
-            { on: store.nav.active === "navidrome" },
-          ]}
-          onClick={() => {
-            if (store.nav.active === "navidrome") {
-              store.nav.navidrome.ref?.scrollIntoView({ behavior: "smooth" });
-            } else {
-              openSubView("navidrome");
-            }
-          }}
-        ></i>
-      </Show>
-
-      <i
-        aria-label={t("nav_list")}
-        class={[
-          "ri-play-list-2-fill nav-list-btn",
-          { on: store.nav.active === "list" },
-        ]}
-        onClick={() => {
-          if (store.nav.active === "list") {
-            store.nav.list.ref?.scrollIntoView({ behavior: "smooth" });
-          } else if (store.drawer.lastList) {
-            const { id, type, shared } = store.drawer.lastList;
-            if (type === "collection") fetchCollection(id, shared);
-            else getList(id, type as any);
-          } else {
-            openSubView("list");
-          }
-        }}
-      ></i>
+      <For each={destinations}>
+        {(item) => (
+          <Show when={item.id !== "navidrome" || store.config.navidrome}>
+            <button
+              type="button"
+              aria-current={store.nav.active === item.id ? "page" : undefined}
+              onClick={() => handleNavClick(item.id)}
+            >
+              <i aria-hidden="true" class={item.icon} />
+              <span>{t(item.label)}</span>
+            </button>
+          </Show>
+        )}
+      </For>
     </nav>
   );
 }
