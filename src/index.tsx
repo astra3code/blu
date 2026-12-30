@@ -142,17 +142,11 @@ export default function App() {
         return;
       }
 
-      const activeVideo =
-        store.player.isWatching && !store.player.isMusic
-          ? (document.querySelector(
-              ".watcher video",
-            ) as HTMLVideoElement | null)
-          : null;
-      const media = activeVideo || store.player.audio;
+      const media = store.player.audio;
 
       if (e.key === " " || e.code === "Space") {
         e.preventDefault();
-        if (!activeVideo && playbackFailed()) void playOrRetry();
+        if (playbackFailed()) void playOrRetry();
         else if (media.paused) {
           media.play().catch(() => {});
         } else {
@@ -162,16 +156,11 @@ export default function App() {
         e.preventDefault();
         const nextTime = Math.max(0, media.currentTime - 5);
         media.currentTime = nextTime;
-        if (activeVideo) store.player.audio.currentTime = nextTime;
       } else if (e.key === "ArrowRight" && !e.shiftKey) {
         e.preventDefault();
-        const maxTime =
-          (activeVideo && Number.isFinite(activeVideo.duration)
-            ? activeVideo.duration
-            : store.player.fullDuration) || Infinity;
+        const maxTime = store.player.fullDuration || Infinity;
         const nextTime = Math.min(maxTime, media.currentTime + 5);
         media.currentTime = nextTime;
-        if (activeVideo) store.player.audio.currentTime = nextTime;
       } else if (
         (e.shiftKey && e.key === "ArrowRight") ||
         (e.shiftKey && (e.key === "N" || e.key === "n")) ||

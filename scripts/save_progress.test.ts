@@ -42,6 +42,7 @@ if (typeof (globalThis as any).navigator === "undefined") {
 }
 
 import { describe, expect, test, beforeEach } from "bun:test";
+import recoverMedia from "../src/modules/audioErrorHandler";
 import {
   store,
   setStore,
@@ -124,6 +125,49 @@ describe("player save progress and URL params", () => {
       expect(params.get("t")).toBe("60");
     } finally {
       globalThis.fetch = original;
+    }
+  });
+
+  test("retrying the picture never starts playback or marks the audio unavailable", async () => {
+    const originalError = globalThis.MediaError;
+    const { proxy, playbackState, status } = store.player;
+    let started = false;
+    const video = {
+      tagName: "VIDEO",
+      src: "https://media.test/clip?itag=1",
+      dataset: {},
+      pause() {},
+      async play() {
+        started = true;
+      },
+    } as unknown as HTMLVideoElement;
+    try {
+      if (!originalError) {
+        Object.defineProperty(globalThis, "MediaError", {
+          configurable: true,
+          value: { MEDIA_ERR_ABORTED: 1 },
+        });
+      }
+      setStore((s) => {
+        s.player.proxy = "https://proxy.test";
+        s.player.playbackState = "paused";
+        s.player.status = "";
+      });
+      await Promise.resolve();
+      expect(await recoverMedia(video)).toBe(true);
+      expect(video.src).toBe("https://proxy.test/clip?itag=1");
+      expect(started).toBe(false);
+      video.src += "&fallback";
+      expect(await recoverMedia(video)).toBe(false);
+      expect(store.player.playbackState).toBe("paused");
+      expect(store.player.status).toBe("");
+    } finally {
+      if (!originalError) Reflect.deleteProperty(globalThis, "MediaError");
+      setStore((s) => {
+        s.player.proxy = proxy;
+        s.player.playbackState = playbackState;
+        s.player.status = status;
+      });
     }
   });
 

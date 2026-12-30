@@ -163,16 +163,6 @@ export default function (_: {
         </Show>
         <Show when={!store.player.isMusic}>
           <button
-            aria-label={t("actions_menu_watch_video")}
-            class="ri-video-line"
-            onClick={() =>
-              setStore((s) => {
-                s.player.isWatching = true;
-              })
-            }
-          />
-
-          <button
             aria-pressed={store.player.saveProgress ? "true" : "false"}
             aria-label={t("player_save_progress")}
             class={

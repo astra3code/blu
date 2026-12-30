@@ -9,10 +9,19 @@ import {
 } from "solid-js";
 import "./Player.css";
 import { MediaDetails } from "@components/MediaPartials";
-import { store, params, setStore, setConfig, t, updateParam } from "@stores";
+import {
+  store,
+  params,
+  setStore,
+  setConfig,
+  t,
+  updateParam,
+  playNext,
+} from "@stores";
 import { type PlayerBackground } from "@config";
 import { playbackFailed } from "@modules/playback";
-import { expandPlayer } from "@components/HeaderNav";
+import { expandPlayer, handleNavClick } from "@components/HeaderNav";
+import { generateImageUrl, stripTopic } from "@utils";
 import { cssVar } from "@modules/theme";
 
 const MediaArtwork = lazy(
@@ -95,7 +104,7 @@ export default function () {
     }
   });
 
-  // Background layers are a music-only feature, videos always stay bare.
+  // The configurable artwork effects apply to music only.
   const background = createMemo<PlayerBackground>(() =>
     store.player.isMusic ? store.config.playerBackground : "none",
   );
@@ -122,11 +131,32 @@ export default function () {
     },
   );
 
+  const hasVideo = createMemo(() => {
+    if (store.player.isMusic || playbackFailed()) return false;
+    const data = store.player.data as Partial<Invidious>;
+    return (
+      data.adaptiveFormats?.some(
+        (f) => f.type.startsWith("video/") && !!f.url,
+      ) ?? false
+    );
+  });
+  const watching = () => hasVideo() && store.player.isWatching;
+  function selectMode(video: boolean) {
+    setStore((s) => {
+      s.player.isWatching = video;
+    });
+    playerSection.scrollTop = 0;
+  }
+
   function minimize() {
     if (showLyrics()) {
       setShowLyrics(false);
       return;
     }
+    // On wide screens the video occupies both panes. Reveal the library
+    // without interrupting the shared audio element.
+    if (watching() && matchMedia("(orientation: landscape)").matches)
+      selectMode(false);
     if (playerSection.closest(".player-expanded")) {
       setStore((s) => {
         s.nav.player.state = false;
@@ -155,7 +185,7 @@ export default function () {
   return (
     <section
       id="playerSection"
-      class={["bg-" + background()]}
+      class={["bg-" + background(), { "video-mode": watching() }]}
       ref={playerSection}
       onClick={handleRailClick}
     >
@@ -164,6 +194,11 @@ export default function () {
         <div class="bg-pane" />
       </Show>
 
+      <Show when={watching() && store.config.loadImage}>
+        <div class="video-wash" aria-hidden="true">
+          <img alt="" src={store.player.mediaArtwork} crossorigin="anonymous" />
+        </div>
+      </Show>
       <header class="topShelf">
         <button
           type="button"
@@ -225,15 +260,29 @@ export default function () {
         </button>
       </header>
 
+      <Show when={hasVideo()}>
+        <div class="player-modes" role="group" aria-label={t("player_mode")}>
+          <button
+            type="button"
+            aria-pressed={!watching() ? "true" : "false"}
+            onClick={() => selectMode(false)}
+          >
+            <i aria-hidden="true" class="ri-music-2-line" />
+            {t("player_audio")}
+          </button>
+          <button
+            type="button"
+            aria-pressed={watching() ? "true" : "false"}
+            onClick={() => selectMode(true)}
+          >
+            <i aria-hidden="true" class="ri-video-line" />
+            {t("player_video")}
+          </button>
+        </div>
+      </Show>
+
       <article>
-        <Show
-          when={
-            store.player.isWatching &&
-            !store.player.isMusic &&
-            "adaptiveFormats" in store.player.data &&
-            !playbackFailed()
-          }
-        >
+        <Show when={watching()}>
           <Video />
         </Show>
 
@@ -243,7 +292,7 @@ export default function () {
 
         <Show
           when={
-            (!store.player.isWatching || store.player.isMusic) &&
+            !watching() &&
             store.config.loadImage &&
             !(showLyrics() && store.player.isMusic)
           }
@@ -255,12 +304,70 @@ export default function () {
 
         <MediaDetails />
 
-        <Show
-          when={
-            !store.player.isWatching || store.player.isMusic || playbackFailed()
-          }
-        >
-          <Controls showLyrics={showLyrics} setShowLyrics={setShowLyrics} />
+        <Controls showLyrics={showLyrics} setShowLyrics={setShowLyrics} />
+        <Show when={watching()}>
+          <div class="up-next">
+            <div class="next-header">
+              <h2>{t("player_up_next")}</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  minimize();
+                  handleNavClick("queue");
+                }}
+              >
+                <i aria-hidden="true" class="ri-order-play-fill" />
+                {t("nav_queue")}
+              </button>
+            </div>
+            <Show
+              when={store.queue.list[0]}
+              fallback={
+                <div class="next-empty">
+                  <span>{t("queue_empty")}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      minimize();
+                      handleNavClick("search");
+                    }}
+                  >
+                    {t("home_browse")}{" "}
+                    <i aria-hidden="true" class="ri-arrow-right-s-line" />
+                  </button>
+                </div>
+              }
+            >
+              {(next) => (
+                <button type="button" class="next-track" onClick={playNext}>
+                  <Show
+                    when={
+                      store.config.loadImage &&
+                      (next().img || !next().id.startsWith("nd:"))
+                    }
+                  >
+                    <img
+                      alt=""
+                      src={generateImageUrl(
+                        next().img || next().id,
+                        "mq",
+                        true,
+                      )}
+                      onError={(e) => {
+                        if (!e.currentTarget.src.endsWith("/logo/x192.png"))
+                          e.currentTarget.src = "/logo/x192.png";
+                      }}
+                    />
+                  </Show>
+                  <span>
+                    <strong class="truncate">{next().title}</strong>
+                    <small class="truncate">{stripTopic(next().author)}</small>
+                  </span>
+                  <i aria-hidden="true" class="ri-skip-forward-fill" />
+                </button>
+              )}
+            </Show>
+          </div>
         </Show>
       </article>
     </section>

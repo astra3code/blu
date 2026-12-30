@@ -21,6 +21,7 @@ export default async function (
   // Ignore aborted loads triggered by rapid track switches or clearing src.
   if (media.error?.code === MediaError.MEDIA_ERR_ABORTED) return false;
 
+  const isVideo = media.tagName === "VIDEO";
   const src = media.src;
   if (!src || src === location.href) return false;
 
@@ -32,7 +33,7 @@ export default async function (
 
   // OPFS/blob URLs and Navidrome direct streams cannot be rewritten to an Invidious proxy.
   if (src.startsWith("blob:") || id.startsWith("nd:")) {
-    if (!prefetch) {
+    if (!prefetch && !isVideo) {
       setStore((s) => {
         s.player.playbackState = "none";
         s.player.status = formatMediaError(media);
@@ -57,7 +58,7 @@ export default async function (
   const isRefetched = media.dataset.retried === "refetch";
 
   if (isFallback) {
-    if (!store.player.isWatching && !prefetch) {
+    if (!isVideo && !prefetch) {
       setStore((s) => {
         s.player.status = "Audio unavailable";
         s.snackbar = s.player.status;
@@ -76,7 +77,7 @@ export default async function (
       const resumeAt = media.currentTime || 0;
       media.dataset.retried = "proxy";
       media.src = newSrc;
-      if (resumeAt > 0) {
+      if (!isVideo && resumeAt > 0) {
         media.addEventListener(
           "loadedmetadata",
           () => {
@@ -87,7 +88,7 @@ export default async function (
           { once: true },
         );
       }
-      media.play().catch(() => {});
+      if (!isVideo) media.play().catch(() => {});
       return true;
     }
   }
@@ -106,7 +107,6 @@ export default async function (
       );
       if (stale()) return false;
       if (fresh && "adaptiveFormats" in fresh && fresh.proxy !== undefined) {
-        const isVideo = media.tagName === "VIDEO";
         const kind = isVideo ? "video" : "audio";
         const targetItag = url.searchParams.get("itag");
         const candidates = fresh.adaptiveFormats.filter((f) =>
@@ -126,7 +126,7 @@ export default async function (
           media.src = fresh.proxy
             ? match.url.replace(nextOrigin, fresh.proxy)
             : match.url;
-          if (resumeAt > 0) {
+          if (!isVideo && resumeAt > 0) {
             media.addEventListener(
               "loadedmetadata",
               () => {
@@ -137,7 +137,7 @@ export default async function (
               { once: true },
             );
           }
-          media.play().catch(() => {});
+          if (!isVideo) media.play().catch(() => {});
           return true;
         }
       }
@@ -147,7 +147,7 @@ export default async function (
   }
 
   if (!prefetch && stale()) return false;
-  if (!prefetch) {
+  if (!prefetch && !isVideo) {
     const message = formatMediaError(media);
     setStore((s) => {
       s.player.playbackState = "none";

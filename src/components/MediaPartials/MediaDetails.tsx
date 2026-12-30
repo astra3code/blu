@@ -1,7 +1,7 @@
 import LikeButton from "./LikeButton";
 import { playbackFailed } from "@modules/playback";
 import { store, setStore, getList, t } from "@stores";
-import { isTopicAuthor, stripTopic } from "@utils";
+import { isTopicAuthor, stripTopic, playerTitle } from "@utils";
 
 export default function () {
   const isNavidrome = () => store.player.stream.id.startsWith("nd:");
@@ -12,6 +12,7 @@ export default function () {
         <button
           type="button"
           id="title"
+          title={store.player.stream.title}
           onClick={(e) => {
             e.preventDefault();
             if (!store.player.stream.id) return;
@@ -20,7 +21,8 @@ export default function () {
             });
           }}
         >
-          {store.player.stream.title || store.player.status}
+          {playerTitle(store.player.stream.title, store.player.stream.author) ||
+            store.player.status}
         </button>
         <p
           id="author"

@@ -107,9 +107,10 @@ export default async function () {
     if (id) {
       if (isPWA && shareAction === "watch") {
         setStore((s) => {
-          s.player.stream.id = id;
           s.player.isWatching = true;
         });
+        updateParam("s", id);
+        await player(id, true);
       } else {
         if (params.size === 1)
           setStore((s) => {

@@ -376,6 +376,16 @@ export function normalizeAuthorKey(author?: string): string {
   return normalizeText(stripTopic(author));
 }
 
+/** Drop a repeated author only when the entire prefix is an exact match. */
+export function playerTitle(title: string, author?: string): string {
+  const name = stripTopic(author);
+  if (!name || !title) return title;
+  const prefix = title.slice(0, name.length);
+  if (prefix.toLowerCase() !== name.toLowerCase()) return title;
+  const match = /^\s+[-–—]\s+([\s\S]+)$/.exec(title.slice(name.length));
+  return match?.[1].trim() || title;
+}
+
 /**
  * Selects and orders the artists shown by the favorites shelf.
  *
