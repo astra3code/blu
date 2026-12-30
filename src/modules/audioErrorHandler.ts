@@ -28,6 +28,7 @@ export default async function (
 
   const id = prefetch || store.player.stream.id;
   const { proxy } = store.player;
+  const stale = () => media.src !== src || store.player.stream.id !== id;
 
   // OPFS/blob URLs and Navidrome direct streams cannot be rewritten to an Invidious proxy.
   if (src.startsWith("blob:") || id.startsWith("nd:")) {
@@ -58,7 +59,8 @@ export default async function (
   if (isFallback) {
     if (!store.player.isWatching && !prefetch) {
       setStore((s) => {
-        s.snackbar = "Error 403 : Unauthenticated Stream";
+        s.player.status = "Audio unavailable";
+        s.snackbar = s.player.status;
         s.player.playbackState = "none";
       });
     }
@@ -102,6 +104,7 @@ export default async function (
         undefined,
         failedOrigin ? [failedOrigin] : [],
       );
+      if (stale()) return false;
       if (fresh && "adaptiveFormats" in fresh && fresh.proxy !== undefined) {
         const isVideo = media.tagName === "VIDEO";
         const kind = isVideo ? "video" : "audio";
@@ -143,6 +146,7 @@ export default async function (
     }
   }
 
+  if (!prefetch && stale()) return false;
   if (!prefetch) {
     const message = formatMediaError(media);
     setStore((s) => {

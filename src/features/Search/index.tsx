@@ -55,6 +55,23 @@ export default function () {
   return (
     <section class="search" ref={searchRef}>
       <header class="sticky-bar">
+        <div class="blu-brand">
+          <svg
+            width="30"
+            height="30"
+            viewBox="0 0 30 30"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M3 12v6 M9 6v18 M15 2v26 M21 8v14 M27 12v6"
+              stroke="currentColor"
+              stroke-width="3.5"
+              stroke-linecap="round"
+            />
+          </svg>
+          Blu
+        </div>
         <HeaderNav />
         <Input />
         <button

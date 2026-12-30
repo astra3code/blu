@@ -42,7 +42,7 @@ export default function Dropdown() {
 
   function exportLibrary() {
     const date = new Date().toISOString().split("T")[0];
-    const filename = `ytify_library_${date}.json`;
+    const filename = `blu_library_${date}.json`;
 
     const exportedData: { [key: string]: any } = {};
     for (const key of lsKeys("library_")) {

@@ -399,6 +399,14 @@ main {
     }
   }
 
+  main.player-expanded > .left-panel {
+    position: absolute;
+    inset: 0;
+    display: flex !important;
+    z-index: 25;
+    background: var(--bg);
+  }
+
   /* Compact vertical player side-rail (manual toggle or narrow landscape). */
   main.player-compact:not(:has(#playerSection .lyrics)):not(
       :has(#playerSection .watcher)
@@ -518,6 +526,9 @@ main {
 
         #playButton {
           font-size: 2.6rem !important;
+          &.ri-refresh-line {
+            font-size: 1.6rem !important;
+          }
         }
 
         select {

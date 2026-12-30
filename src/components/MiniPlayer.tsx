@@ -1,5 +1,6 @@
 import { lazy, Show } from "solid-js";
 import { stripTopic } from "@utils";
+import { playbackFailed } from "@modules/playback";
 import { store, setStore, t } from "@stores";
 import { LikeButton, PlayButton, PlayNextButton } from "./MediaPartials";
 
@@ -34,8 +35,12 @@ export default function () {
         <MediaArtwork />
       </Show>
       <button type="button" class="open-player">
-        <strong>{store.player.status || store.player.stream.title}</strong>
-        <span>{stripTopic(store.player.stream.author || "")}</span>
+        <strong>{store.player.stream.title || store.player.status}</strong>
+        <span>
+          {playbackFailed()
+            ? t("player_retry_hint")
+            : stripTopic(store.player.stream.author || "")}
+        </span>
       </button>
       <PlayButton />
       <Show when={store.queue.list.length} fallback={<LikeButton />}>

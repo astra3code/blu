@@ -23,12 +23,6 @@ import {
   type LibrarySectionKey,
   type PlayerBackground,
 } from "@config";
-import {
-  addToCollection,
-  recordTrackPlay,
-  cacheTrackOnFinished,
-  getLibraryAlbums,
-} from "@modules/library";
 import { player } from "@modules/playback";
 import { applyPanelRatio, cssVar } from "@modules/theme";
 import { checkSponsorBlock, clearSponsorSegments } from "@modules/sponsorBlock";
@@ -152,6 +146,7 @@ const createPlayerInitialState = (initialConfig: AppConfig): PlayerState => ({
 
 const createSearchInitialState = () => ({
   query: "",
+  focused: false,
   failed: false,
   results: [] as (YTItem | YTListItem)[],
   isLoading: false,
@@ -376,6 +371,23 @@ if (typeof window !== "undefined") {
       s.nav.active = panel;
     });
 
+    if (panel === "search") {
+      const q = params.get("q");
+      const filter = params.get("f") || "all";
+      if (!q && (store.search.query || store.search.isLoading)) clearSearch();
+      else if (
+        q &&
+        (q !== store.search.query || filter !== store.config.searchFilter)
+      ) {
+        setConfig("searchFilter", filter);
+        setStore((s) => {
+          s.search.results = [];
+          s.search.page = 1;
+        });
+        void getSearchResults(true, q, filter);
+      }
+    }
+
     if (panel === "list") {
       const collection = params.get("collection");
       const shared = params.get("si");
@@ -596,7 +608,12 @@ createRoot(() => {
 
   audio.onended = () => {
     if (store.player.stream.id) removeSavedProgress(store.player.stream.id);
-    cacheTrackOnFinished(store.player.stream);
+    const completed = store.player.stream;
+    if (store.config.cachingMode === "auto") {
+      void import("@modules/library").then((m) =>
+        m.cacheTrackOnFinished(completed),
+      );
+    }
     if (store.queue.list.length) playNext();
     else {
       updateParam("s");
@@ -643,7 +660,12 @@ createRoot(() => {
     if (id && playCountedForTrackId !== id) {
       clearTimeout(historyTimeoutId);
       historyTimeoutId = setTimeout(() => {
-        if (historyID === id && playCountedForTrackId !== id) {
+        if (
+          historyID === id &&
+          store.player.stream.id === id &&
+          !audio.paused &&
+          playCountedForTrackId !== id
+        ) {
           playCountedForTrackId = id;
           if (id.startsWith("nd:")) {
             import("@modules/navidrome/playback").then((m) =>
@@ -651,20 +673,25 @@ createRoot(() => {
             );
             return;
           }
-          recordTrackPlay(store.player.stream);
+          const played = store.player.stream;
+          void import("@modules/library").then((library) => {
+            library.recordTrackPlay(played);
+            if (store.config.history)
+              library.addToCollection("history", [played]);
+          });
 
           if (store.config.similarContent && store.player.isMusic)
-            getRecommendations();
-
-          if (store.config.history) {
-            addToCollection("history", [store.player.stream]);
-          }
+            void import("@modules/enqueueRelatedStreams").then((m) =>
+              m.getRecommendations(id),
+            );
         }
       }, 1e4) as unknown as number;
     }
   };
 
   audio.onpause = () => {
+    clearTimeout(historyTimeoutId);
+    if (!audio.src || audio.error) return;
     setStore((s) => {
       s.player.playbackState = "paused";
     });
@@ -673,28 +700,14 @@ createRoot(() => {
         m.updateMediaSessionPlaybackState("paused");
         m.updateMediaSessionPosition();
       });
-    clearTimeout(historyTimeoutId);
   };
-
-  let isPlayable = false;
-  const playableCheckerID = setInterval(() => {
-    if (
-      store.queue.history.length ||
-      params.has("url") ||
-      params.has("text") ||
-      !params.has("s")
-    ) {
-      isPlayable = true;
-      clearInterval(playableCheckerID);
-    }
-  }, 500);
 
   audio.onloadstart = () => {
     setStore((s) => {
       s.player.playbackState = "paused";
       s.player.status = "";
     });
-    if (isPlayable) audio.play();
+    if (audio.dataset.autoplay !== "false") audio.play().catch(() => {});
 
     historyID = store.player.stream.id;
     playCountedForTrackId = "";
@@ -710,6 +723,7 @@ createRoot(() => {
 
   let lastNdTick = -1;
   audio.ontimeupdate = () => {
+    if (!audio.src) return;
     const { lrcSync, fullDuration, isMusic } = store.player;
 
     // Lyrics
@@ -809,36 +823,10 @@ createRoot(() => {
   };
 
   audio.onerror = () =>
-    import("@modules/audioErrorHandler").then((mod) => mod.default(audio));
+    import("@modules/audioErrorHandler").then(
+      (mod) => audio.error && mod.default(audio),
+    );
 });
-
-async function getRecommendations() {
-  const currentTitle = store.player.stream.title;
-  const title = encodeURIComponent(currentTitle);
-  const artist = encodeURIComponent(
-    store.player.stream.author?.slice(0, -8) ?? "",
-  );
-  try {
-    const res = await fetch(
-      `${store.api}/similar?title=${title}&artist=${artist}&limit=10`,
-    );
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const suggestions = await res.json();
-    const { default: resolveSimilarStreams } =
-      await import("@modules/resolveSimilarStreams");
-    const items = await resolveSimilarStreams(suggestions);
-    addToQueue(
-      items.map((item) => ({
-        ...item,
-        context: { src: "queue", id: `Similar to ${currentTitle}` },
-      })),
-    );
-  } catch (e) {
-    setStore((s) => {
-      s.snackbar = `Could not get recommendations for the track: ${(e as Error).message}`;
-    });
-  }
-}
 
 /**
  * Filter items based on configuration and state.
@@ -1064,7 +1052,8 @@ export async function getSearchResults(
     });
   }
 
-  updateParam("q", query);
+  // One history entry for the result view. Refinements stay on that entry.
+  updateParam("q", query, typeof window !== "undefined" && !params.has("q"));
   updateParam("f", searchFilter === "all" ? "" : searchFilter);
 
   try {
@@ -1145,6 +1134,8 @@ export async function getList(
     !all &&
     (type === "album" || (type === "playlist" && id.startsWith("OLAK5uy")))
   ) {
+    const { getLibraryAlbums } = await import("@modules/library");
+    if (store.list.id !== id) return;
     const libraryAlbums = getLibraryAlbums();
     const savedAlbum = libraryAlbums.find((a) => a.id === id);
     if (savedAlbum) {

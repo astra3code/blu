@@ -1,7 +1,14 @@
 import { Show } from "solid-js";
 import type { JSX } from "@solidjs/web";
-import { store, setStore, setConfig, openSubView, t, getList } from "@stores";
-import { fetchCollection } from "@modules/library";
+import {
+  store,
+  setStore,
+  setConfig,
+  clearSearch,
+  openSubView,
+  t,
+  getList,
+} from "@stores";
 import { stripTopic } from "@utils";
 
 interface HeaderNavProps {
@@ -9,15 +16,41 @@ interface HeaderNavProps {
   extra?: JSX.Element;
 }
 
+export function expandPlayer() {
+  if (matchMedia("(orientation: landscape) and (max-width: 900px)").matches) {
+    setStore((s) => {
+      s.nav.player.state = true;
+    });
+  } else setConfig("playerCompact", false);
+}
+
+export function focusSearchInput(attempt = 0) {
+  const input = document.querySelector<HTMLInputElement>(".superInput");
+  if (input && !input.closest("[inert]")) input.focus();
+  else if (attempt < 20)
+    requestAnimationFrame(() => focusSearchInput(attempt + 1));
+}
+
 export function handleNavClick(
   feature: "queue" | "search" | "library" | "navidrome" | "list",
 ) {
+  if (feature === "search") {
+    clearSearch();
+    const input = document.querySelector<HTMLInputElement>(".superInput");
+    if (input) {
+      input.blur();
+      input.value = "";
+    }
+  }
   if (store.nav.active === feature) {
     store.nav[feature].ref?.scrollTo({ top: 0, behavior: "smooth" });
   } else if (feature === "list") {
     if (store.drawer.lastList) {
       const { id, type, shared } = store.drawer.lastList;
-      if (type === "collection") fetchCollection(id, shared);
+      if (type === "collection")
+        void import("@modules/library").then((m) =>
+          m.fetchCollection(id, shared),
+        );
       else getList(id, type as any);
     } else {
       openSubView("list");
@@ -45,7 +78,7 @@ export default function HeaderNav(props: HeaderNavProps) {
           <button
             type="button"
             class="header-now-playing"
-            onClick={() => setConfig("playerCompact", false)}
+            onClick={expandPlayer}
             title={`${store.player.stream.title}${store.player.stream.author ? ` — ${stripTopic(store.player.stream.author)}` : ""}`}
           >
             <span class="header-now-playing-title">
@@ -73,7 +106,7 @@ export default function HeaderNav(props: HeaderNavProps) {
           aria-current={store.nav.active === "search" ? "page" : undefined}
           onClick={() => handleNavClick("search")}
         >
-          {t("nav_search")}
+          {t("nav_home")}
         </button>
         <button
           type="button"

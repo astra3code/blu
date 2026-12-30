@@ -11,6 +11,8 @@ import "./Player.css";
 import { MediaDetails } from "@components/MediaPartials";
 import { store, params, setStore, setConfig, t, updateParam } from "@stores";
 import { type PlayerBackground } from "@config";
+import { playbackFailed } from "@modules/playback";
+import { expandPlayer } from "@components/HeaderNav";
 import { cssVar } from "@modules/theme";
 
 const MediaArtwork = lazy(
@@ -125,6 +127,17 @@ export default function () {
       setShowLyrics(false);
       return;
     }
+    if (playerSection.closest(".player-expanded")) {
+      setStore((s) => {
+        s.nav.player.state = false;
+      });
+      requestAnimationFrame(() =>
+        document
+          .querySelector<HTMLElement>(".header-now-playing")
+          ?.focus({ preventScroll: true }),
+      );
+      return;
+    }
     const right = playerSection
       .closest("main")
       ?.querySelector<HTMLElement>(".right-panel");
@@ -136,13 +149,13 @@ export default function () {
     if (!main?.classList.contains("player-compact")) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest("button, i, select, a, input")) return;
-    setConfig("playerCompact", false);
+    expandPlayer();
   }
 
   return (
     <section
       id="playerSection"
-      class={`bg-${background()}`}
+      class={["bg-" + background()]}
       ref={playerSection}
       onClick={handleRailClick}
     >
@@ -213,7 +226,14 @@ export default function () {
       </header>
 
       <article>
-        <Show when={store.player.isWatching && !store.player.isMusic}>
+        <Show
+          when={
+            store.player.isWatching &&
+            !store.player.isMusic &&
+            "adaptiveFormats" in store.player.data &&
+            !playbackFailed()
+          }
+        >
           <Video />
         </Show>
 
@@ -235,7 +255,11 @@ export default function () {
 
         <MediaDetails />
 
-        <Show when={!store.player.isWatching || store.player.isMusic}>
+        <Show
+          when={
+            !store.player.isWatching || store.player.isMusic || playbackFailed()
+          }
+        >
           <Controls showLyrics={showLyrics} setShowLyrics={setShowLyrics} />
         </Show>
       </article>

@@ -19,7 +19,7 @@ export default function Dropdown() {
 
   function exportSettings() {
     const date = new Date().toISOString().split("T")[0];
-    downloadJSON(`ytify_settings_${date}.json`, lsGet("config") || "{}");
+    downloadJSON(`blu_settings_${date}.json`, lsGet("config") || "{}");
   }
 
   async function importSettings(e: Event) {

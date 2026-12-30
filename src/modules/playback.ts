@@ -5,7 +5,6 @@ import {
   isTopicAuthor,
   stripTopic,
 } from "@utils";
-import { getTracksMap, saveTracksMap } from "@modules/library";
 import {
   getCachedOpusUrl,
   getCachedThumbnailUrl,
@@ -48,10 +47,12 @@ export async function quickSwitch() {
   if (playbackState === "playing") audio.pause();
   const timeOfSwitch = audio.currentTime;
   await player(stream.id);
+  if (!audio.src || stream.id !== store.player.stream.id) return;
+  audio.currentTime = timeOfSwitch;
   setStore((s) => {
     s.player.currentTime = timeOfSwitch;
   });
-  audio.play();
+  audio.play().catch(() => {});
 }
 
 async function preferredStream(audioStreams: AudioStream[]) {
@@ -101,13 +102,13 @@ function handleXtags(audioStreams: AudioStream[]) {
     .filter(isOriginal);
 }
 
-export async function applyMetadata(data: TrackItem) {
+export async function applyMetadata(data: TrackItem, signal?: AbortSignal) {
   setStore((s) => {
     s.player.stream = data;
   });
 
   let music = false;
-  let authorText = stripTopic(store.player.stream.author);
+  const authorText = stripTopic(data.author);
   if (isTopicAuthor(data.author)) {
     music = true;
   }
@@ -141,6 +142,7 @@ export async function applyMetadata(data: TrackItem) {
     if (cachedThumb) img = cachedThumb;
   } catch {}
 
+  if (signal?.aborted) return;
   if (store.config.loadImage) {
     setStore((s) => {
       s.player.mediaArtwork = img;
@@ -155,11 +157,12 @@ export async function applyMetadata(data: TrackItem) {
     ];
   }
 
-  document.title = data.title + " - ytify";
+  document.title = data.title + " - Blu";
 
   if ("mediaSession" in navigator) {
     const { updateMediaSessionPosition } =
       await import("@modules/mediaSession");
+    if (signal?.aborted) return;
     updateMediaSessionPosition();
     navigator.mediaSession.metadata = new MediaMetadata(metadataObj);
   }
@@ -170,7 +173,9 @@ export async function applyMetadata(data: TrackItem) {
     import("@modules/metadataFixer").then(async (m) => {
       const fixed = await m.fixSingleTrack(data);
       if (fixed.author !== data.author && store.player.stream.id === data.id) {
-        applyMetadata(fixed);
+        void applyMetadata(fixed, signal);
+        const { getTracksMap, saveTracksMap } =
+          await import("@modules/library");
         const tracks = getTracksMap();
         if (tracks[data.id]) {
           tracks[data.id].author = fixed.author;
@@ -188,52 +193,78 @@ export async function applyMetadata(data: TrackItem) {
 
 async function applyAudioStreams(
   audioStreams: AudioStream[],
-  prefetchNode?: HTMLAudioElement,
+  signal: AbortSignal,
 ) {
-  if (!prefetchNode)
-    setStore((s) => {
-      s.player.status = t("player_audiostreams_setup");
-    });
-
-  const noOfBitrates = audioStreams.length;
-
-  if (!noOfBitrates) {
-    setStore((s) => {
-      s.player.status = t("player_audiostreams_null");
-      s.player.playbackState = "none";
-    });
-    return;
-  }
-
+  setStore((s) => {
+    s.player.status = t("player_audiostreams_setup");
+  });
   const filtered = handleXtags(audioStreams);
   const stream = await preferredStream(
     filtered.length ? filtered : audioStreams,
   );
+  if (signal.aborted) return;
   if (!stream?.url) {
-    if (!prefetchNode) {
-      setStore((s) => {
-        s.player.status = t("player_audiostreams_null");
-        s.player.playbackState = "none";
-      });
-    }
+    streamCache.remove(store.player.stream.id);
+    setStore((s) => {
+      s.player.status = t("player_unavailable");
+      s.player.playbackState = "none";
+    });
     return;
   }
-  const target = prefetchNode || store.player.audio;
-  delete target.dataset.retried;
-  target.src = proxyHandler(stream.url, Boolean(prefetchNode));
+  store.player.audio.src = proxyHandler(stream.url);
+}
+
+export function playbackFailed() {
+  return store.player.playbackState === "none" && Boolean(store.player.status);
+}
+
+export function playOrRetry() {
+  const { stream, audio } = store.player;
+  if (playbackFailed()) {
+    streamCache.remove(stream.id);
+    return player(stream.id);
+  }
+  if (audio.src) return audio.play().catch(() => {});
 }
 
 let playerAbortController: AbortController;
-export async function player(id?: string) {
-  if (playerAbortController) playerAbortController.abort();
-
-  playerAbortController = new AbortController();
-
+export async function player(id?: string, autoplay = true) {
   if (!id) return;
+  playerAbortController?.abort();
+  playerAbortController = new AbortController();
+  const { signal } = playerAbortController;
+
+  // Detach the previous source before fetching. A failed request must never
+  // leave the old track playing under a new title or save progress against it.
+  const { audio } = store.player;
+  if (audio.src) {
+    audio.pause();
+    audio.removeAttribute("src");
+    audio.load();
+  }
+  delete audio.dataset.retried;
+  audio.dataset.autoplay = String(autoplay);
+  setStore((s) => {
+    if (s.player.stream.id !== id) {
+      s.player.stream = {
+        id,
+        title: "",
+        author: "",
+        authorId: "",
+        duration: "",
+      };
+    }
+    s.player.currentTime = 0;
+    s.player.fullDuration = 0;
+    s.player.data = {};
+    s.player.playbackState = "loading";
+    s.player.status = t("loading");
+  });
 
   if (id.startsWith("nd:")) {
     const { playNavidromeTrack } = await import("@modules/navidrome/playback");
-    return playNavidromeTrack(id);
+    if (signal.aborted) return;
+    return playNavidromeTrack(id, signal);
   }
 
   const enforceVideo = !store.player.isMusic && store.player.isWatching;
@@ -242,41 +273,42 @@ export async function player(id?: string) {
     try {
       // getCachedOpusUrl is a no-op while caching is off.
       const cachedUrl = await getCachedOpusUrl(id);
+      if (signal.aborted) return;
       if (cachedUrl) {
-        const tracks = getTracksMap();
-        const track = tracks[id] || store.player.stream;
+        const { getTrack } = await import("@modules/trackStore");
+        if (signal.aborted) return;
+        const track = getTrack(id) || store.player.stream;
         if (track?.title) {
-          await applyMetadata({
-            id,
-            title: track.title,
-            author: track.author,
-            duration: track.duration,
-            authorId: track.authorId,
-          });
+          await applyMetadata(
+            {
+              id,
+              title: track.title,
+              author: track.author,
+              duration: track.duration,
+              authorId: track.authorId,
+            },
+            signal,
+          );
         } else if (store.config.sponsorblock) {
           fetchSponsorSegments(id, store.player.stream.author);
         }
 
-        delete store.player.audio.dataset.retried;
+        if (signal.aborted) return;
         store.player.audio.src = cachedUrl;
         setStore((s) => {
           s.player.playbackState = "playing";
           s.player.status = "";
         });
-        store.player.audio.play().catch(() => {});
+        if (autoplay) void playOrRetry();
         return;
       }
     } catch (e) {
+      if (signal.aborted) return;
       console.warn(
         "[OPFS] Failed to play from cache, falling back to network",
         e,
       );
     }
-
-    setStore((s) => {
-      s.player.playbackState = "loading";
-      s.player.status = "Loading Audio...";
-    });
   }
 
   if (!store.useSaavn)
@@ -284,12 +316,16 @@ export async function player(id?: string) {
       s.useSaavn = true;
     });
   else if (isTopicAuthor(store.player.stream.author) && !streamCache.get(id))
-    return import("../modules/jioSaavn").then((mod) => mod.default());
+    return import("../modules/jioSaavn").then((mod) => {
+      if (!signal.aborted) return mod.default(signal);
+    });
 
   const getStreamData = await import("@modules/getStreamData").then(
     (mod) => mod.default,
   );
-  const data = await getStreamData(id, playerAbortController.signal);
+  if (signal.aborted) return;
+  const data = await getStreamData(id, signal);
+  if (signal.aborted) return;
 
   if (data && "adaptiveFormats" in data)
     setStore((s) => {
@@ -297,34 +333,40 @@ export async function player(id?: string) {
       s.player.fullDuration = data.lengthSeconds;
     });
   else {
-    const errorData = data as Record<"error" | "message", string>;
-    const status =
-      errorData.message || errorData.error || "Loading Audio Failed";
     setStore((s) => {
       s.player.playbackState = "none";
-      s.player.status = status;
-    });
-    setStore((s) => {
-      s.snackbar = status;
+      s.player.status = t("player_unavailable");
+      s.player.mediaArtwork = store.config.loadImage
+        ? generateImageUrl(id, "mq", isTopicAuthor(s.player.stream.author))
+        : "";
+      s.snackbar = t("player_unavailable");
     });
     return;
   }
 
   const invidiousData = data as Invidious;
 
-  await applyMetadata({
-    id,
-    title: invidiousData.title,
-    author: invidiousData.author,
-    duration: convertSStoHHMMSS(invidiousData.lengthSeconds),
-    authorId: invidiousData.authorId,
-  });
+  await applyMetadata(
+    {
+      id,
+      title: invidiousData.title,
+      author: invidiousData.author,
+      duration: convertSStoHHMMSS(invidiousData.lengthSeconds),
+      authorId: invidiousData.authorId,
+    },
+    signal,
+  );
+  if (signal.aborted) return;
 
   await applyAudioStreams(
     invidiousData.adaptiveFormats
-      .filter((f) => f.type.startsWith("audio"))
+      .filter(
+        (f) => f.type.startsWith("audio") && typeof f.url === "string" && f.url,
+      )
       .sort((a, b) => parseInt(a.bitrate) - parseInt(b.bitrate)),
+    signal,
   );
+  if (signal.aborted) return;
 
   if (store.config.similarContent && !enforceVideo)
     import("@modules/enqueueRelatedStreams").then((mod) =>

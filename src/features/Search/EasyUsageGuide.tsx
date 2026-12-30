@@ -109,7 +109,7 @@ const SHORTCUTS: { keys: string[]; label: TranslationKeys }[] = [
   { keys: ["↓"], label: "guide_shortcut_volume_down" },
   { keys: ["M"], label: "guide_shortcut_mute" },
   { keys: ["1"], label: "nav_queue" },
-  { keys: ["2"], label: "nav_search" },
+  { keys: ["2"], label: "nav_home" },
   { keys: ["3"], label: "nav_library" },
   { keys: ["/"], label: "guide_shortcut_focus_search" },
 ];

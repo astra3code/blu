@@ -39,7 +39,7 @@
 
   .collection-list {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 8.5rem), 1fr));
     gap: 0.65rem;
     margin-bottom: var(--gap);
   }
@@ -111,6 +111,15 @@
     display: grid;
     grid-template-columns: 1fr auto;
     align-items: center;
+    .playlist-cover {
+      width: 3rem;
+      aspect-ratio: 1;
+      object-fit: cover;
+      border-radius: 0.6rem;
+      &:not([hidden]) + i {
+        display: none;
+      }
+    }
     row-gap: 0.65rem;
     padding: 0.95rem;
     background: var(--onBg);

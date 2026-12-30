@@ -20,12 +20,16 @@ export default async function (
   const fetchData = async (proxy: string): Promise<Invidious> => {
     const url = proxy ? `${proxy}/api/v1/videos/${id}` : `/s/${id}`;
     const token = !proxy ? getContributorToken() : "";
+    const timeout = AbortSignal.timeout?.(8000);
     const res = await fetch(url, {
       headers: {
         Accept: "application/json",
         ...(token ? { "X-Community-Token": token } : {}),
       },
-      signal,
+      signal:
+        timeout && signal && AbortSignal.any
+          ? AbortSignal.any([timeout, signal])
+          : (signal ?? timeout),
     });
     if (!res.ok) throw new Error(`HTTP error! status: ${res.status}`);
     const data = await res.json();
@@ -50,8 +54,9 @@ export default async function (
     }
 
     if (
-      !data.adaptiveFormats.some((f: { type: string }) =>
-        f.type.startsWith("audio"),
+      !data.adaptiveFormats.some(
+        (f: AudioStream) =>
+          f.type.startsWith("audio") && typeof f.url === "string" && f.url,
       )
     ) {
       throw new Error("Invalid response: no audio streams found");
@@ -95,6 +100,7 @@ export default async function (
 
     // 2. One by one retry through all non-excluded instances (fresh shuffle per call)
     for (const proxy of shuffle([...INSTANCES])) {
+      if (signal?.aborted) return;
       if (proxy === currentProxy || excludeProxies.includes(proxy)) continue;
       try {
         const data = await fetchData(proxy);
@@ -120,7 +126,7 @@ export default async function (
 
   const data = cached || (await getData());
 
-  if (data) {
+  if (data && !signal?.aborted) {
     streamCache.set(id, data);
     setStore((s) => {
       s.player.proxy = data.proxy || "";

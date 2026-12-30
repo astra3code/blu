@@ -489,3 +489,44 @@
     opacity: 0.5;
   }
 }
+
+#playerSection .mainShelf #playButton.ri-refresh-line {
+  font-size: 1.85rem;
+  width: 3.35rem;
+  height: 3.35rem;
+  color: var(--bg);
+  background: var(--accent);
+}
+main.player-expanded #playerSection {
+  padding-inline: max(
+    4vw,
+    env(safe-area-inset-left),
+    env(safe-area-inset-right)
+  );
+  .topShelf {
+    max-width: none;
+    .player-back {
+      display: grid;
+    }
+    .player-compact-toggle {
+      display: none;
+    }
+  }
+  article:has(.cover-stage) {
+    display: grid;
+    grid-template-columns: minmax(0, 0.85fr) minmax(16rem, 1.15fr);
+    grid-template-rows: auto auto auto auto;
+    align-content: safe center;
+    column-gap: 5vw;
+    .cover-stage {
+      grid-area: 1 / 1 / -1 / 2;
+      align-self: stretch;
+      img.is-music {
+        height: min(100cqh, 98cqw);
+      }
+    }
+    .mediaDetails #title {
+      font-size: 1.1rem;
+    }
+  }
+}

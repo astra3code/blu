@@ -11,7 +11,7 @@
   overflow-y: auto;
   box-sizing: border-box;
 
-  > .streamItem {
+  > .menu-summary .streamItem {
     margin: 0;
     pointer-events: none;
     border: none;
@@ -48,7 +48,7 @@
     }
   }
 
-  &.is-music > .streamItem span img {
+  &.is-music > .menu-summary .streamItem span img {
     width: var(--size-9);
     height: var(--size-9);
     aspect-ratio: 1;

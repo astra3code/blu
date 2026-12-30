@@ -1,4 +1,6 @@
-import { For, createMemo } from "solid-js";
+import { For, Show, createMemo } from "solid-js";
+import { getTrack } from "@modules/trackStore";
+import { generateImageUrl } from "@utils";
 import { t, store } from "@stores";
 import { getCachedTrackIdsSync } from "@modules/audioCache";
 import { type LibrarySectionKey } from "@config";
@@ -64,15 +66,28 @@ export default function (props: {
     const keys = [...sortedCollections()];
     if (showCached()) keys.push(CACHED_COLLECTION);
     if (showDiscovery()) keys.push(DISCOVERY_COLLECTION);
-    return keys.map((id) => ({
-      id,
-      count:
-        id === CACHED_COLLECTION
-          ? getCachedTrackIdsSync().length
-          : id === DISCOVERY_COLLECTION
-            ? store.drawer.discovery.length
-            : getCollection(id).length,
-    }));
+    return keys.map((id) => {
+      const tracks = id in RESERVED_COLLECTIONS ? [] : getCollection(id);
+      const first =
+        store.config.loadImage && tracks.length
+          ? getTrack(tracks[0])
+          : undefined;
+      return {
+        id,
+        cover:
+          first && !first.id.startsWith("nd:")
+            ? generateImageUrl(first.img || first.id, "mq", true)
+            : "",
+        count:
+          id === CACHED_COLLECTION
+            ? getCachedTrackIdsSync().length
+            : id === DISCOVERY_COLLECTION
+              ? store.drawer.discovery.length
+              : id in RESERVED_COLLECTIONS
+                ? getCollection(id).length
+                : tracks.length,
+      };
+    });
   });
 
   return (
@@ -90,6 +105,15 @@ export default function (props: {
               fetchCollection(item.id);
             }}
           >
+            <Show when={item.cover}>
+              <img
+                class="playlist-cover"
+                loading="lazy"
+                alt=""
+                src={item.cover}
+                onError={(e) => (e.currentTarget.hidden = true)}
+              />
+            </Show>
             <i
               aria-hidden="true"
               class={

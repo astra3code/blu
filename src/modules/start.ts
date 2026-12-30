@@ -115,10 +115,15 @@ export default async function () {
           setStore((s) => {
             s.nav.player.state = true;
           });
-        await player(id);
+        await player(id, !params.has("s") || Boolean(isPWA));
         const tParam = params.get("t");
         const resumeAt = tParam ? Number(tParam) : getSavedProgress(id);
-        if (resumeAt && resumeAt > 0) {
+        if (
+          resumeAt &&
+          resumeAt > 0 &&
+          store.player.audio.src &&
+          store.player.stream.id === id
+        ) {
           store.player.audio.currentTime = resumeAt;
           setStore((s) => {
             s.player.currentTime = resumeAt;

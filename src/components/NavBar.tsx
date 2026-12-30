@@ -1,15 +1,21 @@
 import { For, Show } from "solid-js";
-import { store, t } from "@stores";
-import { handleNavClick } from "./HeaderNav";
+import { store, openSubView, t } from "@stores";
+import { handleNavClick, focusSearchInput } from "./HeaderNav";
 
 const destinations = [
-  { id: "queue", icon: "ri-order-play-fill", label: "nav_queue" },
-  { id: "search", icon: "", label: "nav_search" },
+  { id: "search", icon: "", label: "nav_home" },
+  { id: "find", icon: "ri-search-2-line", label: "nav_search" },
   { id: "library", icon: "ri-archive-stack-line", label: "nav_library" },
+  { id: "queue", icon: "ri-order-play-fill", label: "nav_queue" },
   { id: "navidrome", icon: "ri-server-line", label: "nav_navidrome" },
 ] as const;
 
 export default function NavBar() {
+  const active = () =>
+    store.nav.active === "search" &&
+    (store.search.query || store.search.focused)
+      ? "find"
+      : store.nav.active;
   return (
     <nav class="app-navbar">
       <For each={destinations}>
@@ -17,8 +23,13 @@ export default function NavBar() {
           <Show when={item.id !== "navidrome" || store.config.navidrome}>
             <button
               type="button"
-              aria-current={store.nav.active === item.id ? "page" : undefined}
-              onClick={() => handleNavClick(item.id)}
+              aria-current={active() === item.id ? "page" : undefined}
+              onClick={() => {
+                if (item.id === "find") {
+                  openSubView("search");
+                  focusSearchInput();
+                } else handleNavClick(item.id);
+              }}
             >
               <Show
                 when={item.icon}

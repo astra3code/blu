@@ -1,5 +1,6 @@
 import LikeButton from "./LikeButton";
-import { store, setStore, getList } from "@stores";
+import { playbackFailed } from "@modules/playback";
+import { store, setStore, getList, t } from "@stores";
 import { isTopicAuthor, stripTopic } from "@utils";
 
 export default function () {
@@ -19,14 +20,18 @@ export default function () {
             });
           }}
         >
-          {store.player.status || store.player.stream.title}
+          {store.player.stream.title || store.player.status}
         </button>
         <p
           id="author"
-          class={{ clickable: Boolean(store.player.stream.authorId) }}
+          role="status"
+          class={{
+            clickable:
+              !playbackFailed() && Boolean(store.player.stream.authorId),
+          }}
           onClick={() => {
             const { authorId, author } = store.player.stream;
-            if (!authorId) return;
+            if (!authorId || playbackFailed()) return;
             setStore((s) => {
               s.list.name = isTopicAuthor(author)
                 ? "Artist - " + stripTopic(author)
@@ -38,7 +43,9 @@ export default function () {
             );
           }}
         >
-          {stripTopic(store.player.stream.author ?? "")}
+          {playbackFailed()
+            ? t("player_retry_hint")
+            : stripTopic(store.player.stream.author || "")}
         </p>
       </div>
       <LikeButton />

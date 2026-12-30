@@ -51,19 +51,21 @@ export default function () {
       class={{ "is-music": Boolean(isMusic) }}
       onClick={() => !isViewingAuthor() && !isViewingAlbum() && closeDialog()}
     >
-      <StreamItem
-        id={store.actionsMenu?.id || ""}
-        title={store.actionsMenu?.title || ""}
-        authorId={store.actionsMenu?.authorId || ""}
-        author={store.actionsMenu?.author || ""}
-        duration={store.actionsMenu?.duration || ""}
-        img={store.actionsMenu?.img}
-        albumId={store.actionsMenu?.albumId}
-        albumTitle={store.actionsMenu?.albumTitle}
-        audioMeta={store.actionsMenu?.audioMeta}
-        type={isMusic ? "song" : "video"}
-        context={store.actionsMenu?.context}
-      />
+      <div inert class="menu-summary">
+        <StreamItem
+          id={store.actionsMenu?.id || ""}
+          title={store.actionsMenu?.title || ""}
+          authorId={store.actionsMenu?.authorId || ""}
+          author={store.actionsMenu?.author || ""}
+          duration={store.actionsMenu?.duration || ""}
+          img={store.actionsMenu?.img}
+          albumId={store.actionsMenu?.albumId}
+          albumTitle={store.actionsMenu?.albumTitle}
+          audioMeta={store.actionsMenu?.audioMeta}
+          type={isMusic ? "song" : "video"}
+          context={store.actionsMenu?.context}
+        />
+      </div>
 
       <ul onClick={(e: Event) => e.stopPropagation()}>
         <li class="clxnShelf" tabindex="-1">

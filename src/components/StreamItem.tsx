@@ -6,7 +6,7 @@ import {
   isTopicAuthor,
   stripTopic,
 } from "@utils";
-import { store, setStore } from "@stores";
+import { store, setStore, t } from "@stores";
 import { getCollectionItems } from "@modules/library";
 import { player } from "@modules/playback";
 import { getCachedThumbnailUrl } from "@modules/audioCache";
@@ -45,7 +45,7 @@ export default function (
       : "",
   );
 
-  let parent!: HTMLAnchorElement;
+  let parent!: HTMLDivElement;
 
   function handleThumbnailLoad(e: Event) {
     const src = getImage();
@@ -120,7 +120,7 @@ export default function (
   }
 
   return (
-    <a
+    <div
       class={[
         "streamItem card card--interactive",
         {
@@ -128,17 +128,19 @@ export default function (
           marked: data.mark?.get(data.id),
         },
       ]}
-      href={hostResolver("/watch?v=" + data.id)}
       ref={parent}
-      onClick={(e) => {
-        e.preventDefault();
+    >
+      <a
+        class="stream-link"
+        href={hostResolver("/watch?v=" + data.id)}
+        onClick={(e) => {
+          e.preventDefault();
 
-        if (data.mark?.mode()) {
-          data.mark.set(data.id);
-          return;
-        }
+          if (data.mark?.mode()) {
+            data.mark.set(data.id);
+            return;
+          }
 
-        if (!e.target.classList.contains("ri-more-2-fill")) {
           if (store.player.stream.id) {
             setStore((s) => {
               s.queue.history.unshift({ ...s.player.stream });
@@ -221,59 +223,69 @@ export default function (
             );
             if (index !== -1) s.queue.list.splice(index, 1);
           });
-        } else {
-          setStore((s) => {
-            s.actionsMenu = {
-              id: data.id,
-              title: data.title,
-              author: data.author,
-              duration: data.duration,
-              authorId: data.authorId,
-              context: data.context,
-              ...(data.img ? { img: data.img } : {}),
-              ...(data.albumId ? { albumId: data.albumId } : {}),
-              ...(data.albumTitle ? { albumTitle: data.albumTitle } : {}),
-              ...(data.audioMeta ? { audioMeta: data.audioMeta } : {}),
-            };
-          });
-        }
-      }}
-    >
-      <span>
-        <Show
-          when={!isAlbum && store.config.loadImage}
-          fallback={data.duration}
-        >
-          <img
-            alt=""
-            crossorigin="anonymous"
-            onError={handleThumbnailError}
-            onLoad={handleThumbnailLoad}
-            src={getImage()}
-          />
-          <p class="duration">{data.duration}</p>
-        </Show>
-      </span>
-      <div class="metadata">
-        <p class="title" title={data.title}>
-          {data.title}
-        </p>
-        <div class="avu">
-          <p class="author truncate">{stripTopic(data.author)}</p>
-          <Show when={!isAlbum}>
-            <p class="viewsXuploaded truncate">{data.subtext}</p>
+        }}
+      >
+        <span>
+          <Show
+            when={!isAlbum && store.config.loadImage}
+            fallback={data.duration}
+          >
+            <img
+              alt=""
+              crossorigin="anonymous"
+              onError={handleThumbnailError}
+              onLoad={handleThumbnailLoad}
+              src={getImage()}
+            />
+            <p class="duration">{data.duration}</p>
           </Show>
+        </span>
+        <div class="metadata">
+          <p class="title" title={data.title}>
+            {data.title}
+          </p>
+          <div class="avu">
+            <p class="author truncate">{stripTopic(data.author)}</p>
+            <Show when={!isAlbum}>
+              <p class="viewsXuploaded truncate">{data.subtext}</p>
+            </Show>
+          </div>
         </div>
-      </div>
+      </a>
       <Show when={data.draggable}>
-        <i aria-label="Drag" class="ri-draggable"></i>
+        <i aria-label="Drag" class="ri-draggable" />
       </Show>
       <Show when={data.resume}>
         <i class="ri-play-circle-fill" aria-hidden="true" />
       </Show>
-      <Show when={!data.draggable && !data.inQueue && !data.resume}>
-        <i aria-label="More" class="ri-more-2-fill"></i>
+      <Show
+        when={
+          !data.draggable && !data.inQueue && !data.resume && !data.mark?.mode()
+        }
+      >
+        <button
+          type="button"
+          aria-label={t("player_more") + " · " + data.title}
+          aria-haspopup="dialog"
+          class="ri-more-2-fill"
+          onClick={() => {
+            setStore((s) => {
+              s.actionsMenu = {
+                id: data.id,
+                title: data.title,
+                author: data.author,
+                duration: data.duration,
+                authorId: data.authorId,
+                context: data.context,
+                ...(data.img ? { img: data.img } : {}),
+                ...(data.albumId ? { albumId: data.albumId } : {}),
+                ...(data.albumTitle ? { albumTitle: data.albumTitle } : {}),
+                ...(data.audioMeta ? { audioMeta: data.audioMeta } : {}),
+              };
+            });
+          }}
+        />
       </Show>
-    </a>
+    </div>
   );
 }

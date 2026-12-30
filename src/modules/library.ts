@@ -580,7 +580,7 @@ export async function fetchCollection(
     s.list.isLoading = false;
   });
 
-  document.title = display + " - ytify";
+  document.title = display + " - Blu";
 }
 
 function setObserver(callback: () => number) {

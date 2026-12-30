@@ -1,3 +1,4 @@
+import { playOrRetry, playbackFailed } from "@modules/playback";
 import { store, t } from "@stores";
 
 export default function () {
@@ -10,17 +11,22 @@ export default function () {
 
   return (
     <button
-      class={icons[store.player.playbackState]}
+      class={
+        playbackFailed() ? "ri-refresh-line" : icons[store.player.playbackState]
+      }
+      title={playbackFailed() ? t("player_retry") : undefined}
       id="playButton"
       onClick={() => {
         const { stream, playbackState, audio } = store.player;
         if (stream.id && playbackState === "playing") audio.pause();
-        else audio.play();
+        else void playOrRetry();
       }}
       aria-label={t(
-        store.player.playbackState === "playing"
-          ? "player_pause"
-          : "player_play_button",
+        playbackFailed()
+          ? "player_retry"
+          : store.player.playbackState === "playing"
+            ? "player_pause"
+            : "player_play_button",
       )}
     />
   );

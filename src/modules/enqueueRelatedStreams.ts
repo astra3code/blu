@@ -5,7 +5,7 @@
 > we need to account for this using the trashHistory array
 */
 
-import { store, addToQueue } from "@stores";
+import { store, setStore, addToQueue } from "@stores";
 import { convertSStoHHMMSS, isTopicAuthor } from "@utils";
 
 export default function (data: RecommendedVideo[]) {
@@ -35,5 +35,35 @@ export default function (data: RecommendedVideo[]) {
 
   if (tracksToAdd.length > 0) {
     addToQueue(tracksToAdd);
+  }
+}
+
+export async function getRecommendations(id: string) {
+  if (store.player.stream.id !== id) return;
+  const currentTitle = store.player.stream.title;
+  const title = encodeURIComponent(currentTitle);
+  const artist = encodeURIComponent(
+    store.player.stream.author?.slice(0, -8) ?? "",
+  );
+  try {
+    const res = await fetch(
+      `${store.api}/similar?title=${title}&artist=${artist}&limit=10`,
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const suggestions = await res.json();
+    const { default: resolveSimilarStreams } =
+      await import("@modules/resolveSimilarStreams");
+    const items = await resolveSimilarStreams(suggestions);
+    if (store.player.stream.id !== id) return;
+    addToQueue(
+      items.map((item) => ({
+        ...item,
+        context: { src: "queue", id: `Similar to ${currentTitle}` },
+      })),
+    );
+  } catch (e) {
+    setStore((s) => {
+      s.snackbar = `Could not get recommendations for the track: ${(e as Error).message}`;
+    });
   }
 }

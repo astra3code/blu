@@ -2,6 +2,7 @@ import { createMemo, For, Show } from "solid-js";
 import { t, store, setStore, getSearchResults } from "@stores";
 import {
   getCollection,
+  DISCOVERY_COLLECTION,
   fetchCollection,
   RESERVED_COLLECTIONS,
 } from "@modules/library";
@@ -25,10 +26,15 @@ const genres: Topic[] = [
   [5, "Hip-hop", "Rap", "Hip hop hits"],
 ];
 const picks: Topic[] = [
+  [
+    6,
+    "Tanzania spotlight",
+    "Bongo Flava & Singeli",
+    "Tanzania Bongo Flava Singeli hits",
+  ],
   [4, "Late night jazz", "Live sessions", "Jazz live sessions"],
   [8, "Night drive", "Chill electronic", "Night drive chill electronic mix"],
   [7, "Unplugged", "Acoustic sessions", "Acoustic unplugged sessions"],
-  [6, "Golden hour", "Afro house", "Afro house sunset mix"],
 ];
 const podcasts: Topic[] = [
   [1, "Swahili", "East Africa", "Kiswahili podcast"],
@@ -106,6 +112,20 @@ export default function Home(props: { category: string }) {
       if (at && at < total - 2) return { item, at, total };
     }
   });
+  const recommendations = createMemo(() => {
+    if (
+      !store.config.discover ||
+      !store.config.librarySections.discovery ||
+      props.category !== "discover"
+    )
+      return [];
+    const skip = new Set(recent().map((item) => item.id));
+    skip.add(store.player.stream.id);
+    return (store.drawer.discovery || [])
+      .filter((item) => item.id && !skip.has(item.id))
+      .sort((a, b) => b.frequency - a.frequency)
+      .slice(0, 3);
+  });
   const shortcuts = createMemo(() => {
     void store.libraryUpdated;
     const sections = store.config.librarySections;
@@ -174,23 +194,6 @@ export default function Home(props: { category: string }) {
           </div>
         </Show>
       </Show>
-      <Show when={props.category !== "favorites"}>
-        <div class="cover-strip">
-          <For each={spoken() ? podcasts.slice(0, 5) : genres}>
-            {(topic) => <TopicButton topic={topic} />}
-          </For>
-        </div>
-        <Show when={spoken() || !recent().length}>
-          <div>
-            <h2>{t(spoken() ? "home_topics" : "home_picks")}</h2>
-            <div class="topic-list">
-              <For each={spoken() ? podcasts.slice(5) : picks}>
-                {(topic) => <TopicButton topic={topic} />}
-              </For>
-            </div>
-          </div>
-        </Show>
-      </Show>
       <Show when={props.category === "discover"}>
         <Show when={resume()}>
           {(saved) => (
@@ -218,6 +221,50 @@ export default function Home(props: { category: string }) {
             </div>
           )}
         </Show>
+        <Show when={recommendations().length}>
+          <div>
+            <div class="recent-heading">
+              <h2>{t("home_for_you")}</h2>
+              <button
+                type="button"
+                class="home-link"
+                onClick={() => fetchCollection(DISCOVERY_COLLECTION)}
+              >
+                {t("home_view_all")}
+              </button>
+            </div>
+            <For each={recommendations()}>
+              {(item) => (
+                <StreamItem
+                  {...item}
+                  context={{ src: "collection", id: DISCOVERY_COLLECTION }}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
+      </Show>
+      <Show when={props.category !== "favorites"}>
+        <div class="genre-shelf">
+          <h2>{t(spoken() ? "home_podcasts" : "home_genres")}</h2>
+          <div class="cover-strip">
+            <For each={spoken() ? podcasts.slice(0, 5) : genres}>
+              {(topic) => <TopicButton topic={topic} />}
+            </For>
+          </div>
+        </div>
+        <Show when={spoken() || !recent().length}>
+          <div>
+            <h2>{t(spoken() ? "home_topics" : "home_picks")}</h2>
+            <div class="topic-list">
+              <For each={spoken() ? podcasts.slice(5) : picks}>
+                {(topic) => <TopicButton topic={topic} />}
+              </For>
+            </div>
+          </div>
+        </Show>
+      </Show>
+      <Show when={props.category === "discover"}>
         <Show when={entries().length}>
           <div>
             <div class="recent-heading">

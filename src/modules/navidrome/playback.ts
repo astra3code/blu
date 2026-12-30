@@ -18,7 +18,10 @@ import {
 let scrobbleSubmittedFor = "";
 let nowPlayingSentFor = "";
 
-export async function playNavidromeTrack(ndId: string): Promise<void> {
+export async function playNavidromeTrack(
+  ndId: string,
+  signal?: AbortSignal,
+): Promise<void> {
   const parsed = parseNdId(ndId);
   if (!parsed || parsed.kind !== "track") return;
 
@@ -63,6 +66,7 @@ export async function playNavidromeTrack(ndId: string): Promise<void> {
     }
   }
 
+  if (signal?.aborted) return;
   const artwork =
     streamItem.img?.replace(/([?&]size=)\d+/, "$1720") ||
     getCoverArtUrl(parsed.rawId, 720, cfg);
@@ -75,7 +79,7 @@ export async function playNavidromeTrack(ndId: string): Promise<void> {
     s.player.status = "";
   });
 
-  document.title = `${streamItem.title || "Navidrome"} - ytify`;
+  document.title = `${streamItem.title || "Navidrome"} - Blu`;
 
   if ("mediaSession" in navigator) {
     const { updateMediaSessionPosition } =
@@ -95,6 +99,7 @@ export async function playNavidromeTrack(ndId: string): Promise<void> {
     });
   }
 
+  if (signal?.aborted) return;
   const streamUrl = getStreamUrl(parsed.rawId, store.config.quality, cfg);
   delete store.player.audio.dataset.retried;
   store.player.audio.src = streamUrl;

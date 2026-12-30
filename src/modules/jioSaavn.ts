@@ -2,7 +2,7 @@ import { store, setStore, updateParam } from "@stores";
 import { player, applyMetadata } from "@modules/playback";
 import { stripTopic } from "@utils";
 
-export default function () {
+export default function (signal: AbortSignal) {
   setStore((s) => {
     s.player.status = "Loading music information...";
   });
@@ -10,8 +10,9 @@ export default function () {
   const { stream, audio } = store.player;
   const { author, id, title } = stream;
 
-  fetch(
+  return fetch(
     `https://fast-saavn-nine.vercel.app/api?title=${encodeURIComponent(title)}&artist=${encodeURIComponent(stripTopic(author))}&duration=${encodeURIComponent(stream.duration)}`,
+    { signal },
   )
     .then(async (res) => {
       if (!res.ok) {
@@ -22,6 +23,7 @@ export default function () {
       return res.text();
     })
     .then((trimmedDownloadUrl) => {
+      if (signal.aborted) return;
       if (!trimmedDownloadUrl)
         throw new Error("Music stream not found in JioSaavn results");
 
@@ -39,7 +41,7 @@ export default function () {
         s.player.data = { ...stream, downloadUrl: fullDownloadUrl };
       });
 
-      applyMetadata(stream);
+      void applyMetadata(stream, signal);
 
       delete audio.dataset.retried;
       audio.src = fullDownloadUrl;
@@ -48,6 +50,7 @@ export default function () {
       }
     })
     .catch((e) => {
+      if (signal.aborted) return;
       setStore((s) => {
         s.player.status = e.message || e.error || "JioSaavn Playback Failure";
       });

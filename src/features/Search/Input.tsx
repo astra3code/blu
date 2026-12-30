@@ -32,7 +32,12 @@ export default function () {
       superInput.value = store.search.query;
     }
     void getSearchResults();
-    return () => clearTimeout(blurTimeout);
+    return () => {
+      clearTimeout(blurTimeout);
+      setStore((s) => {
+        s.search.focused = false;
+      });
+    };
   });
 
   function textToSearch(text: string) {
@@ -72,12 +77,21 @@ export default function () {
     >
       <button
         type="submit"
+        tabindex="-1"
         class="ri-search-2-line search-glyph"
         aria-label={t("home_search")}
       />
       <input
-        placeholder={t("search_placeholder")}
-        aria-label={t("search_placeholder")}
+        placeholder={t(
+          store.config.searchBarLinkCapture
+            ? "search_placeholder"
+            : "nav_search",
+        )}
+        aria-label={t(
+          store.config.searchBarLinkCapture
+            ? "search_placeholder"
+            : "nav_search",
+        )}
         enterkeyhint="search"
         role="combobox"
         aria-autocomplete="list"
@@ -120,17 +134,25 @@ export default function () {
           }
 
           if (id && id !== store.player.stream.id) {
-            player(id);
+            e.preventDefault();
+            superInput.blur();
+            void player(id);
             return;
           }
         }}
         onBlur={() => {
+          setStore((s) => {
+            s.search.focused = false;
+          });
           // Deferred so a mousedown on a suggestion still lands, but cancelled by
           // onfocus so refocusing cannot be wiped by a stale timer.
           clearTimeout(blurTimeout);
           blurTimeout = setTimeout(clearSuggestions, 150);
         }}
         onFocus={() => {
+          setStore((s) => {
+            s.search.focused = true;
+          });
           clearTimeout(blurTimeout);
           if (superInput.value.trim() || !store.config.searchSuggestions)
             return;
