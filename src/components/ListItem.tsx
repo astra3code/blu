@@ -24,7 +24,7 @@ export default function (data: YTListItem) {
       return;
     }
     unravel();
-    setThumbnail("/logo192.png");
+    setThumbnail("/logo/x192.png");
   }
 
   const url = `/${data.type}/${data.id}`;
@@ -37,11 +37,14 @@ export default function (data: YTListItem) {
 
   return (
     <a
-      class={
-        "listItem card card--interactive " +
-        (data.class ? `${data.class} ` : "") +
-        (store.config.loadImage ? "ravel" : "")
-      }
+      class={[
+        "listItem card card--interactive",
+        data.class,
+        {
+          creator: data.type === "artist" || data.type === "channel",
+          ravel: store.config.loadImage,
+        },
+      ]}
       href={hostResolver(url)}
       onClick={(e) => {
         e.preventDefault();
@@ -54,6 +57,7 @@ export default function (data: YTListItem) {
       <Show when={store.config.loadImage}>
         <img
           ref={img}
+          alt=""
           src={getThumbnail()}
           onError={handleError}
           onLoad={unravel}

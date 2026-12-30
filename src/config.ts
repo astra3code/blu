@@ -72,7 +72,7 @@ const defaultLibrarySections: LibrarySections = {
   discovery: true,
 };
 
-const createDefaultConfig = () => ({
+export const createDefaultConfig = () => ({
   language: "",
   shareAction: "play" as "play" | "watch",
   quality: "medium" as "low" | "medium" | "high" | "worst",
@@ -145,6 +145,8 @@ export function loadConfig(): AppConfig {
   }
 
   // Guard against hand-edited or stale values before they can drive cache writes.
+  // Previous releases truncated the three-letter Montenegrin locale.
+  if (cfg.language === "cn") cfg.language = "cnr";
   if (!CACHING_MODES.includes(cfg.cachingMode)) cfg.cachingMode = "auto";
   if (!PLAYER_BACKGROUNDS.includes(cfg.playerBackground))
     cfg.playerBackground = "none";
@@ -160,6 +162,7 @@ export function loadConfig(): AppConfig {
 
 const createDefaultDrawer = () => ({
   recentSearches: [] as string[],
+  recentSaves: [] as string[],
   discovery: [] as (YTItem & { frequency: number })[],
   lastMainFeature: "search" as "search" | "library",
   lastList: null as { id: string; type: string; shared?: boolean } | null,

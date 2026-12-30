@@ -8,6 +8,7 @@ import {
 } from "solid-js";
 import "./Library.css";
 import Collections from "./Collections";
+import Activity from "./Activity";
 import LocalSearch from "./LocalSearch";
 
 import { setConfig, t, store, setStore } from "@stores";
@@ -46,17 +47,17 @@ export default function () {
   });
 
   const libraryAlbums = createMemo(() => {
-    store.libraryUpdated;
+    void store.libraryUpdated;
     return getLibraryAlbums();
   });
 
   const libraryPlaylists = createMemo(() => {
-    store.libraryUpdated;
+    void store.libraryUpdated;
     return getLists("playlists");
   });
 
   const myCollections = createMemo(() => {
-    store.libraryUpdated;
+    void store.libraryUpdated;
     return getCollectionsKeys().filter(
       (item) => !(item in RESERVED_COLLECTIONS),
     );
@@ -159,9 +160,7 @@ export default function () {
             )}
             onClick={toggleSort}
           >
-            <i
-              class={sortMode() === "name" ? "ri-sort-asc" : "ri-sort-desc"}
-            ></i>
+            <i class={sortMode() === "name" ? "ri-sort-asc" : "ri-sort-desc"} />
           </button>
           <ChoiceChips
             class="library-tabs"
@@ -174,6 +173,7 @@ export default function () {
 
         <Show when={activeTab() === "quickAccess"}>
           <Collections scope="quickAccess" sort={sortMode()} />
+          <Activity />
         </Show>
 
         <Show when={activeTab() === "myCollections"}>

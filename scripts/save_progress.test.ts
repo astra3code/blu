@@ -42,6 +42,7 @@ if (typeof (globalThis as any).navigator === "undefined") {
 }
 
 import { describe, expect, test, beforeEach } from "bun:test";
+import recoverMedia from "../src/modules/audioErrorHandler";
 import {
   store,
   setStore,
@@ -50,7 +51,12 @@ import {
   clearSearch,
   getSearchResults,
 } from "../src/store";
-import { applyMetadata } from "../src/modules/playback";
+import {
+  applyMetadata,
+  player,
+  playbackFailed,
+  playOrRetry,
+} from "../src/modules/playback";
 import {
   getSavedProgress,
   setSavedProgress,
@@ -119,6 +125,127 @@ describe("player save progress and URL params", () => {
       expect(params.get("t")).toBe("60");
     } finally {
       globalThis.fetch = original;
+    }
+  });
+
+  test("retrying the picture never starts playback or marks the audio unavailable", async () => {
+    const originalError = globalThis.MediaError;
+    const { proxy, playbackState, status } = store.player;
+    let started = false;
+    const video = {
+      tagName: "VIDEO",
+      src: "https://media.test/clip?itag=1",
+      dataset: {},
+      pause() {},
+      async play() {
+        started = true;
+      },
+    } as unknown as HTMLVideoElement;
+    try {
+      if (!originalError) {
+        Object.defineProperty(globalThis, "MediaError", {
+          configurable: true,
+          value: { MEDIA_ERR_ABORTED: 1 },
+        });
+      }
+      setStore((s) => {
+        s.player.proxy = "https://proxy.test";
+        s.player.playbackState = "paused";
+        s.player.status = "";
+      });
+      await Promise.resolve();
+      expect(await recoverMedia(video)).toBe(true);
+      expect(video.src).toBe("https://proxy.test/clip?itag=1");
+      expect(started).toBe(false);
+      video.src += "&fallback";
+      expect(await recoverMedia(video)).toBe(false);
+      expect(store.player.playbackState).toBe("paused");
+      expect(store.player.status).toBe("");
+    } finally {
+      if (!originalError) Reflect.deleteProperty(globalThis, "MediaError");
+      setStore((s) => {
+        s.player.proxy = proxy;
+        s.player.playbackState = playbackState;
+        s.player.status = status;
+      });
+    }
+  });
+
+  test("a failed track switch stops the old source and retry resolves the selected track", async () => {
+    const originalFetch = globalThis.fetch;
+    const originalAudio = store.player.audio;
+    const originalSelector = document.querySelector;
+    document.querySelector = () => null;
+    const originalInstance = store.config.invidiousInstance;
+    const originalTrack = { ...store.player.stream };
+    const requests: string[] = [];
+    const media = {
+      src: "https://media.test/previous",
+      paused: false,
+      dataset: {},
+      pause() {
+        this.paused = true;
+      },
+      removeAttribute(name: string) {
+        if (name === "src") this.src = "";
+      },
+      load() {},
+    };
+    globalThis.fetch = (async (url: string) => {
+      requests.push(url);
+      if (requests.length === 1) return new Response(null, { status: 503 });
+      return Response.json({
+        title: "Next episode",
+        author: "Studio",
+        authorId: "UC1",
+        lengthSeconds: 100,
+        adaptiveFormats: [
+          { type: "audio/webm", url: "https://media.test/next?itag=250" },
+        ],
+      });
+    }) as unknown as typeof fetch;
+    try {
+      setStore((s) => {
+        s.config.invidiousInstance = "https://example.test";
+        s.player.audio = media as unknown as HTMLAudioElement;
+        s.player.stream = {
+          id: "next",
+          title: "Next episode",
+          author: "Studio",
+          authorId: "UC1",
+          duration: "1:40",
+        };
+        s.player.currentTime = 45;
+        s.player.fullDuration = 100;
+      });
+      await Promise.resolve();
+      await player("next");
+      expect(store.player.audio.paused).toBe(true);
+      expect(store.player.audio.src).toBe("");
+      expect(store.player.currentTime).toBe(0);
+      expect(store.player.fullDuration).toBe(0);
+      expect(store.player.stream.title).toBe("Next episode");
+      expect(playbackFailed()).toBe(true);
+      await playOrRetry();
+      expect(
+        requests.filter((url) => url.endsWith("/videos/next")),
+      ).toHaveLength(2);
+      expect(playbackFailed()).toBe(false);
+      expect(store.player.audio.src).toBe("https://media.test/next?itag=250");
+    } finally {
+      globalThis.fetch = originalFetch;
+      document.querySelector = originalSelector;
+      setStore((s) => {
+        s.player.audio = originalAudio;
+        s.player.stream = originalTrack;
+        s.player.status = "";
+        s.player.playbackState = "none";
+        s.player.fullDuration = 0;
+        s.player.data = {};
+        s.player.proxy = "";
+        s.snackbar = "";
+        s.config.invidiousInstance = originalInstance;
+      });
     }
   });
 

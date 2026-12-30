@@ -5,6 +5,7 @@ import {
   removeFromCollection,
 } from "@modules/library";
 import "./ActionsMenu.css";
+import { transferFor } from "@modules/offline";
 import { onSettled, Show, createSignal } from "solid-js";
 import { render } from "@solidjs/web";
 import { LikeButton } from "@components/MediaPartials";
@@ -32,10 +33,22 @@ export default function () {
     const id = store.actionsMenu?.id;
     return id ? getCollection("listenLater").includes(id) : false;
   });
-  const [isCached, setIsCached] = createSignal(() => {
-    const id = store.actionsMenu?.id;
-    return id ? getCollection(CACHED_COLLECTION).includes(id) : false;
-  });
+  const isCached = () => {
+    void store.libraryUpdated;
+    return getCollection(CACHED_COLLECTION).includes(
+      store.actionsMenu?.id || "",
+    );
+  };
+  const transfer = () => transferFor(store.actionsMenu?.id || "");
+  const saving = () => transfer()?.status === "saving";
+  const offlineText = () =>
+    saving()
+      ? t("offline_saving")
+      : transfer()?.status === "failed"
+        ? t("search_retry")
+        : isCached()
+          ? t("offline_saved")
+          : t("home_offline");
   const [isViewingAuthor, setIsViewingAuthor] = createSignal(false);
   const [isViewingAlbum, setIsViewingAlbum] = createSignal(false);
   const canDownload = () => {
@@ -46,75 +59,124 @@ export default function () {
   return (
     <dialog
       id="actionsMenu"
+      aria-label={store.actionsMenu?.title || t("player_more")}
       ref={dialog}
       onCancel={closeDialog}
       class={{ "is-music": Boolean(isMusic) }}
       onClick={() => !isViewingAuthor() && !isViewingAlbum() && closeDialog()}
     >
-      <StreamItem
-        id={store.actionsMenu?.id || ""}
-        title={store.actionsMenu?.title || ""}
-        authorId={store.actionsMenu?.authorId || ""}
-        author={store.actionsMenu?.author || ""}
-        duration={store.actionsMenu?.duration || ""}
-        img={store.actionsMenu?.img}
-        albumId={store.actionsMenu?.albumId}
-        albumTitle={store.actionsMenu?.albumTitle}
-        audioMeta={store.actionsMenu?.audioMeta}
-        type={isMusic ? "song" : "video"}
-        context={store.actionsMenu?.context}
+      <button
+        type="button"
+        class="sheet-close ri-close-line tooltip-right"
+        aria-label={t("close")}
+        onClick={(e) => {
+          e.stopPropagation();
+          closeDialog();
+        }}
       />
+      <div inert class="menu-summary">
+        <StreamItem
+          id={store.actionsMenu?.id || ""}
+          title={store.actionsMenu?.title || ""}
+          authorId={store.actionsMenu?.authorId || ""}
+          author={store.actionsMenu?.author || ""}
+          duration={store.actionsMenu?.duration || ""}
+          img={store.actionsMenu?.img}
+          albumId={store.actionsMenu?.albumId}
+          albumTitle={store.actionsMenu?.albumTitle}
+          audioMeta={store.actionsMenu?.audioMeta}
+          type={isMusic ? "song" : "video"}
+          context={store.actionsMenu?.context}
+        />
+      </div>
 
-      <ul onClick={(e: Event) => e.stopPropagation()}>
-        <li class="clxnShelf" tabindex="-1">
-          <LikeButton menu />
+      <div class="track-actions" onClick={(e: Event) => e.stopPropagation()}>
+        <div class="clxnShelf">
+          <div class="like-tile">
+            <LikeButton menu />
+            <span>{t(isMusic ? "menu_favorite" : "menu_like")}</span>
+          </div>
           <Show when={!isNavidrome()}>
-            <i
+            <button
+              type="button"
+              aria-pressed={isListenLater() ? "true" : "false"}
               aria-label={t("library_listen_later")}
-              class={`ri-calendar-schedule-${isListenLater() ? "fill" : "line"}`}
               onClick={() => {
-                const { actionsMenu } = store;
-                if (actionsMenu) {
-                  if (isListenLater())
-                    removeFromCollection("listenLater", [actionsMenu.id]);
-                  else addToCollection("listenLater", [actionsMenu]);
-
-                  setIsListenLater(!isListenLater());
-                }
+                const item = store.actionsMenu;
+                if (!item) return;
+                if (isListenLater())
+                  removeFromCollection("listenLater", [item.id]);
+                else addToCollection("listenLater", [item]);
+                setIsListenLater(!isListenLater());
               }}
-            ></i>
-            <Show when={store.config.cachingMode !== "off"}>
+            >
               <i
-                aria-label={t("hub_cached")}
-                aria-pressed={isCached() ? "true" : "false"}
-                class={[
-                  isCached()
-                    ? "ri-thunderstorms-fill"
-                    : "ri-thunderstorms-line",
-                ]}
-                onClick={() => {
-                  const { actionsMenu } = store;
-                  if (actionsMenu) {
-                    if (isCached())
-                      removeFromCollection(CACHED_COLLECTION, [actionsMenu.id]);
-                    else addToCollection(CACHED_COLLECTION, [actionsMenu]);
-
-                    setIsCached(!isCached());
-                  }
-                }}
+                aria-hidden="true"
+                class={
+                  isListenLater()
+                    ? "ri-calendar-schedule-fill"
+                    : "ri-calendar-schedule-line"
+                }
               />
+              {t("menu_later")}
+            </button>
+            <Show when={store.config.cachingMode !== "off"}>
+              <button
+                type="button"
+                class="offline-button"
+                aria-label={offlineText()}
+                aria-busy={saving() ? "true" : "false"}
+                disabled={saving()}
+                aria-pressed={isCached() ? "true" : "false"}
+                onClick={() => {
+                  const item = store.actionsMenu;
+                  if (!item || saving()) return;
+                  if (isCached())
+                    removeFromCollection(CACHED_COLLECTION, [item.id]);
+                  else addToCollection(CACHED_COLLECTION, [item]);
+                }}
+              >
+                <i
+                  aria-hidden="true"
+                  class={
+                    saving()
+                      ? "ri-loader-3-line loading-spinner"
+                      : isCached()
+                        ? "ri-check-line"
+                        : transfer()?.status === "failed"
+                          ? "ri-refresh-line"
+                          : "ri-thunderstorms-line"
+                  }
+                />
+                {saving() && transfer()?.percent != null
+                  ? String(transfer()?.percent) + "%"
+                  : offlineText()}
+              </button>
             </Show>
-            <i aria-label={t("collection_selector_add_to")}>
+            <label class="collect-tile">
+              <i aria-hidden="true" class="ri-play-list-add-fill" />
+              {t("menu_collect")}
               <CollectionSelector
                 close={closeDialog}
                 data={[store.actionsMenu as TrackItem]}
               />
-            </i>
+            </label>
           </Show>
-        </li>
-
-        <li
-          tabindex="0"
+        </div>
+        <div class="offline-feedback" role="status">
+          <Show when={saving()}>
+            <progress
+              value={transfer()?.percent}
+              max="100"
+              aria-label={t("offline_saving")}
+            />
+          </Show>
+          <Show when={transfer()?.status === "failed"}>
+            {t("offline_failure")}
+          </Show>
+        </div>
+        <button
+          type="button"
           onClick={() => {
             const { actionsMenu } = store;
             if (actionsMenu)
@@ -131,12 +193,12 @@ export default function () {
             closeDialog();
           }}
         >
-          <i class="ri-skip-forward-fill"></i>
+          <i class="ri-skip-forward-fill" aria-hidden="true" />
           {t("player_play_next")}
-        </li>
+        </button>
 
-        <li
-          tabindex="1"
+        <button
+          type="button"
           onClick={() => {
             const { actionsMenu } = store;
             if (actionsMenu)
@@ -149,12 +211,12 @@ export default function () {
             closeDialog();
           }}
         >
-          <i class="ri-list-check-2"></i>
+          <i class="ri-list-check-2" aria-hidden="true" />
           {t("actions_menu_enqueue")}
-        </li>
+        </button>
 
-        <li
-          tabindex="3"
+        <button
+          type="button"
           onClick={async () => {
             const id = store.actionsMenu?.id;
             const currentTitle = store.actionsMenu?.title;
@@ -203,12 +265,14 @@ export default function () {
                 ? "ri-loader-3-line loading-spinner"
                 : "ri-radio-line"
             }
-          ></i>
+            aria-hidden="true"
+          />
           {t("actions_menu_start_radio")}
-        </li>
+        </button>
 
-        <li
-          tabindex="5"
+        <button
+          type="button"
+          hidden={!store.actionsMenu?.authorId}
           onClick={async () => {
             if (isViewingAuthor()) return;
             const { author, authorId } = store.actionsMenu as TrackItem;
@@ -237,15 +301,16 @@ export default function () {
                 ? "ri-loader-3-line loading-spinner"
                 : "ri-user-3-line"
             }
-          ></i>
+            aria-hidden="true"
+          />
           {t(
             isMusic ? "actions_menu_view_artist" : "actions_menu_view_channel",
           )}
-        </li>
+        </button>
 
         <Show when={store.actionsMenu?.albumId}>
-          <li
-            tabindex="6"
+          <button
+            type="button"
             onClick={async () => {
               if (isViewingAlbum()) return;
               const albumId = store.actionsMenu?.albumId;
@@ -266,13 +331,81 @@ export default function () {
                   ? "ri-loader-3-line loading-spinner"
                   : "ri-album-fill"
               }
-            ></i>
+              aria-hidden="true"
+            />
             {t("actions_menu_view_album")}
-          </li>
+          </button>
         </Show>
 
-        <li
-          tabindex="7"
+        <Show when={canDownload()}>
+          <button
+            type="button"
+            onClick={async () => {
+              const item = store.actionsMenu;
+              closeDialog();
+              if (!item?.id) return;
+              const artist = stripTopic(item.author || "");
+              const name = artist
+                ? `${artist} - ${item.title}`
+                : item.title || item.id;
+              setStore((s) => {
+                s.snackbar = t("offline_preparing", name);
+              });
+              const { downloadCachedOpus } =
+                await import("@modules/audioCache");
+              const ok = await downloadCachedOpus(item.id, name, true);
+              setStore((s) => {
+                s.snackbar = ok
+                  ? t("offline_downloaded", name)
+                  : t("offline_failure");
+              });
+            }}
+          >
+            <i class="ri-export-line" aria-hidden="true" />
+            {t("actions_menu_download_audio")}
+          </button>
+        </Show>
+
+        <Show when={!isNavidrome()}>
+          <button
+            type="button"
+            onClick={() => {
+              const id = store.actionsMenu?.id;
+              if (id) {
+                const shareUrl = `${location.origin}/?s=${id}`;
+                if (navigator.share) {
+                  navigator
+                    .share({
+                      title: store.actionsMenu?.title || "Shared Link",
+                      url: shareUrl,
+                    })
+                    .catch(console.error);
+                } else {
+                  navigator.clipboard.writeText(shareUrl);
+                  setStore((s) => {
+                    s.snackbar = t("menu_copied");
+                  });
+                }
+              }
+              closeDialog();
+            }}
+          >
+            <i class="ri-share-forward-line" aria-hidden="true" />
+            {t("actions_menu_share")}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              open("https://www.youtube.com/watch?v=" + store.actionsMenu?.id);
+            }}
+          >
+            <i class="ri-youtube-fill" aria-hidden="true" />
+            {t("actions_menu_yt_link")}
+          </button>
+        </Show>
+        <button
+          type="button"
           onClick={() => {
             const output = store.actionsMenu || store.player.data;
             const P = () => {
@@ -298,76 +431,10 @@ export default function () {
             closeDialog();
           }}
         >
-          <i class="ri-braces-line"></i>
+          <i class="ri-braces-line" aria-hidden="true" />
           {t("actions_menu_debug_info")}
-        </li>
-
-        <Show when={canDownload()}>
-          <li
-            tabindex="7"
-            onClick={async () => {
-              const item = store.actionsMenu;
-              closeDialog();
-              if (!item?.id) return;
-              const artist = stripTopic(item.author || "");
-              const name = artist
-                ? `${artist} - ${item.title}`
-                : item.title || item.id;
-              setStore((s) => {
-                s.snackbar = `Preparing ${name}...`;
-              });
-              const { downloadCachedOpus } =
-                await import("@modules/audioCache");
-              const ok = await downloadCachedOpus(item.id, name, true);
-              setStore((s) => {
-                s.snackbar = ok ? `Downloaded ${name}.opus` : "Download failed";
-              });
-            }}
-          >
-            <i class="ri-export-line"></i>
-            {t("actions_menu_download_audio")}
-          </li>
-        </Show>
-
-        <Show when={!isNavidrome()}>
-          <li
-            tabindex="8"
-            onClick={() => {
-              const id = store.actionsMenu?.id;
-              if (id) {
-                const shareUrl = `${location.origin}/?s=${id}`;
-                if (navigator.share) {
-                  navigator
-                    .share({
-                      title: store.actionsMenu?.title || "Shared Link",
-                      url: shareUrl,
-                    })
-                    .catch(console.error);
-                } else {
-                  navigator.clipboard.writeText(shareUrl);
-                  setStore((s) => {
-                    s.snackbar = "Link copied to clipboard";
-                  });
-                }
-              }
-              closeDialog();
-            }}
-          >
-            <i class="ri-share-forward-line"></i>
-            {t("actions_menu_share")}
-          </li>
-
-          <li
-            tabindex="9"
-            onClick={() => {
-              open("https://www.youtube.com/watch?v=" + store.actionsMenu?.id);
-            }}
-          >
-            <i class="ri-youtube-fill"></i>
-            {t("actions_menu_yt_link")}
-          </li>
-        </Show>
-      </ul>
+        </button>
+      </div>
     </dialog>
   );
 }

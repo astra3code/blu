@@ -2,10 +2,10 @@
 
 import { lazy, onSettled, createSignal, Show, Switch, Match } from "solid-js";
 import { render } from "@solidjs/web";
-import { syncLibrary } from "@modules/library";
 import { themer } from "@modules/theme";
 import {
   updateLang,
+  openSubView,
   setStore,
   store,
   playNext,
@@ -14,8 +14,8 @@ import {
   toggleMute,
   params,
 } from "@stores";
-import { handleNavClick } from "@components/HeaderNav";
-import NavBar from "@components/NavBar";
+import { playOrRetry, playbackFailed } from "@modules/playback";
+import { handleNavClick, focusSearchInput } from "@components/HeaderNav";
 import "./styles/global.css";
 
 const boot = () => {
@@ -35,6 +35,7 @@ const views = {
   settings: lazy(() => import("@features/Settings")),
 };
 
+const NavBar = lazy(() => import("@components/NavBar"));
 const MiniPlayer = lazy(() => import("@components/MiniPlayer"));
 const ActionsMenu = lazy(() => import("@components/ActionsMenu"));
 const SnackBar = lazy(() => import("@components/SnackBar"));
@@ -88,6 +89,13 @@ export default function App() {
       // Fully scrolled to right panel (within 5px tolerance)
       if (maxScroll > 0 && scrollLeft >= maxScroll - 5) {
         if (store.nav.player.state) {
+          const restore = leftPanelRef.contains(document.activeElement);
+          if (restore)
+            requestAnimationFrame(() =>
+              rightPanelRef
+                .querySelector<HTMLElement>(".open-player")
+                ?.focus({ preventScroll: true }),
+            );
           setStore((s) => {
             s.nav.player.state = false;
           });
@@ -114,14 +122,6 @@ export default function App() {
       passive: true,
     });
 
-    const focusSearchInput = (attempt = 0) => {
-      const searchInput =
-        document.querySelector<HTMLInputElement>(".superInput");
-      if (searchInput) searchInput.focus();
-      else if (attempt < 10)
-        requestAnimationFrame(() => focusSearchInput(attempt + 1));
-    };
-
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -142,17 +142,12 @@ export default function App() {
         return;
       }
 
-      const activeVideo =
-        store.player.isWatching && !store.player.isMusic
-          ? (document.querySelector(
-              ".watcher video",
-            ) as HTMLVideoElement | null)
-          : null;
-      const media = activeVideo || store.player.audio;
+      const media = store.player.audio;
 
       if (e.key === " " || e.code === "Space") {
         e.preventDefault();
-        if (media.paused) {
+        if (playbackFailed()) void playOrRetry();
+        else if (media.paused) {
           media.play().catch(() => {});
         } else {
           media.pause();
@@ -161,16 +156,11 @@ export default function App() {
         e.preventDefault();
         const nextTime = Math.max(0, media.currentTime - 5);
         media.currentTime = nextTime;
-        if (activeVideo) store.player.audio.currentTime = nextTime;
       } else if (e.key === "ArrowRight" && !e.shiftKey) {
         e.preventDefault();
-        const maxTime =
-          (activeVideo && Number.isFinite(activeVideo.duration)
-            ? activeVideo.duration
-            : store.player.fullDuration) || Infinity;
+        const maxTime = store.player.fullDuration || Infinity;
         const nextTime = Math.min(maxTime, media.currentTime + 5);
         media.currentTime = nextTime;
-        if (activeVideo) store.player.audio.currentTime = nextTime;
       } else if (
         (e.shiftKey && e.key === "ArrowRight") ||
         (e.shiftKey && (e.key === "N" || e.key === "n")) ||
@@ -208,7 +198,11 @@ export default function App() {
         handleNavClick("navidrome");
       } else if (e.key === "/") {
         e.preventDefault();
-        handleNavClick("search");
+        openSubView("search");
+        if (mql.matches) rightPanelRef.scrollIntoView({ behavior: "instant" });
+        setStore((s) => {
+          s.nav.player.state = false;
+        });
         focusSearchInput();
       }
     };
@@ -233,7 +227,7 @@ export default function App() {
       setStore((s) => {
         s.syncState = "synced";
       });
-      syncLibrary("init");
+      void import("@modules/library").then((m) => m.syncLibrary("init"));
     })();
 
     return () => {
@@ -254,6 +248,8 @@ export default function App() {
       params.get("nd"),
     );
 
+  const expanded = () =>
+    isNarrowLandscape() && store.nav.player.state && hasActiveTrack();
   return (
     <>
       <main
@@ -261,15 +257,24 @@ export default function App() {
         class={{
           "player-empty": !hasActiveTrack(),
           "player-closed": isPortrait() && !store.nav.player.state,
+          "player-expanded": expanded(),
           "player-compact":
             !isPortrait() &&
-            (store.config.playerCompact || isNarrowLandscape()),
+            (isNarrowLandscape() ? !expanded() : store.config.playerCompact),
         }}
       >
-        <div class="left-panel" ref={leftPanelRef}>
+        <div
+          class="left-panel"
+          ref={leftPanelRef}
+          inert={isPortrait() && !store.nav.player.state}
+        >
           <views.player />
         </div>
-        <div class="right-panel" ref={rightPanelRef}>
+        <div
+          class="right-panel"
+          ref={rightPanelRef}
+          inert={expanded() || (isPortrait() && store.nav.player.state)}
+        >
           <div class="right-panel-content">
             <Switch fallback={<views.search />}>
               <Match when={store.nav.active === "queue"}>

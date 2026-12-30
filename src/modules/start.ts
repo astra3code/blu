@@ -19,6 +19,10 @@ import { getCachedTrackIds } from "@modules/audioCache";
 import { initTrackStore } from "@modules/trackStore";
 
 export default async function () {
+  // The startup view is resolved from the URL. A reload from settings (for
+  // example after importing preferences) must not leave a phantom Back entry.
+  if (history.state?.panel === "settings")
+    history.replaceState({ ...history.state, panel: null }, "");
   // Handle /s/:id, /album/:id, /artist/:id, /channel/:id, /playlist/:id URLs by transforming them internally
   const pathParts = location.pathname.split("/");
   if (pathParts.length === 3) {
@@ -107,18 +111,24 @@ export default async function () {
     if (id) {
       if (isPWA && shareAction === "watch") {
         setStore((s) => {
-          s.player.stream.id = id;
           s.player.isWatching = true;
         });
+        updateParam("s", id);
+        await player(id, true);
       } else {
         if (params.size === 1)
           setStore((s) => {
             s.nav.player.state = true;
           });
-        await player(id);
+        await player(id, !params.has("s") || Boolean(isPWA));
         const tParam = params.get("t");
         const resumeAt = tParam ? Number(tParam) : getSavedProgress(id);
-        if (resumeAt && resumeAt > 0) {
+        if (
+          resumeAt &&
+          resumeAt > 0 &&
+          store.player.audio.src &&
+          store.player.stream.id === id
+        ) {
           store.player.audio.currentTime = resumeAt;
           setStore((s) => {
             s.player.currentTime = resumeAt;

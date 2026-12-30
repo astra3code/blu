@@ -180,7 +180,7 @@ export default function NavidromeSettings() {
         />
         <Show when={isMixedContentLocalHttp(url())}>
           <div class="nd-status warn">
-            <i class="ri-information-line"></i>
+            <i class="ri-information-line" />
             <div>
               <p>
                 Firefox &amp; Safari block HTTP local IPs from HTTPS sites.
@@ -234,10 +234,11 @@ export default function NavidromeSettings() {
           />
           <button
             type="button"
-            aria-label="Toggle password visibility"
+            aria-label={t("settings_password_toggle")}
+            aria-pressed={showPw() ? "true" : "false"}
             onClick={() => setShowPw(!showPw())}
           >
-            <i class={showPw() ? "ri-eye-off-line" : "ri-eye-line"}></i>
+            <i class={showPw() ? "ri-eye-off-line" : "ri-eye-line"} />
           </button>
         </div>
       </div>
@@ -248,7 +249,7 @@ export default function NavidromeSettings() {
             class={
               testing() ? "ri-loader-3-line loading-spinner" : "ri-check-line"
             }
-          ></i>
+          />
           {testing() ? t("nd_testing") : t("nd_test_save")}
         </button>
 
@@ -264,12 +265,12 @@ export default function NavidromeSettings() {
                   ? "ri-loader-3-line loading-spinner"
                   : "ri-refresh-line"
               }
-            ></i>
+            />
             {indexing() ? t("nd_syncing_index") : t("nd_rebuild_index")}
           </button>
 
           <button type="button" onClick={handleRescanServer}>
-            <i class="ri-refresh-line"></i>
+            <i class="ri-refresh-line" />
             {t("nd_rescan_server")}
           </button>
 
@@ -280,12 +281,12 @@ export default function NavidromeSettings() {
       </div>
 
       <Show when={status().msg}>
-        <div class={["nd-status", status().kind]}>
+        <div class={["nd-status", status().kind]} role="status">
           <i
             class={
               status().kind === "ok" ? "ri-check-line" : "ri-error-warning-line"
             }
-          ></i>
+          />
           <span>{status().msg}</span>
         </div>
       </Show>
@@ -331,11 +332,11 @@ export default function NavidromeSettings() {
         </div>
       </Show>
 
-      <span
-        class="nd-toggle-row"
-        role="checkbox"
+      <button
+        type="button"
+        class="switch-row"
+        role="switch"
         aria-checked={scrobble() ? "true" : "false"}
-        tabindex="0"
         onClick={() => {
           const next = !scrobble();
           setScrobble(next);
@@ -343,14 +344,14 @@ export default function NavidromeSettings() {
         }}
       >
         <span>{t("nd_scrobble")}</span>
-        <i class={scrobble() ? "ri-toggle-fill" : "ri-toggle-line"}></i>
-      </span>
+        <span class="switch-track" aria-hidden="true" />
+      </button>
 
-      <span
-        class="nd-toggle-row"
-        role="checkbox"
+      <button
+        type="button"
+        class="switch-row"
+        role="switch"
         aria-checked={showBadge() ? "true" : "false"}
-        tabindex="0"
         onClick={() => {
           const next = !showBadge();
           setShowBadge(next);
@@ -358,8 +359,8 @@ export default function NavidromeSettings() {
         }}
       >
         <span>{t("nd_show_format_badge")}</span>
-        <i class={showBadge() ? "ri-toggle-fill" : "ri-toggle-line"}></i>
-      </span>
+        <span class="switch-track" aria-hidden="true" />
+      </button>
 
       <Show when={indexText() || lastIndexedAt() > 0}>
         <p class="nd-meta-line">

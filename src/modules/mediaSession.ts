@@ -1,3 +1,4 @@
+import { playOrRetry } from "./playback";
 import { store, playNext, playPrev } from "@stores";
 
 export function initMediaSession() {
@@ -6,7 +7,7 @@ export function initMediaSession() {
   const msn = navigator.mediaSession;
 
   msn.setActionHandler("play", () => {
-    store.player.audio.play();
+    void playOrRetry();
   });
 
   msn.setActionHandler("pause", () => {

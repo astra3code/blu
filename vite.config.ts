@@ -21,7 +21,7 @@ export default defineConfig(({ command }) => ({
   base: process.env.VITE_BASE_PATH || "/",
   define: {
     Locales: existsSync(localesDir)
-      ? readdirSync(localesDir).map((file) => file.slice(0, 2))
+      ? readdirSync(localesDir).map((file) => file.slice(0, -5))
       : [],
     Build: JSON.stringify("v" + pkg.version),
   },

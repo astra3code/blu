@@ -17,6 +17,7 @@ import {
   normalizeText,
   parseDuration,
   pickImage,
+  playerTitle,
   rankFavoriteArtists,
   reorderItem,
   shuffle,
@@ -66,6 +67,30 @@ const track = (
   author: string,
   duration: string,
 ): TrackItem => ({ id, title, author, authorId: `${id}-author`, duration });
+
+describe("player title", () => {
+  test("removes only the repeated artist and keeps the video description", () => {
+    expect(
+      playerTitle("Harmonize - Furaha (Official Visualizer)", "HARMONIZE"),
+    ).toBe("Furaha (Official Visualizer)");
+    expect(playerTitle("Artist – Part 1 - Live", "Artist - Topic")).toBe(
+      "Part 1 - Live",
+    );
+  });
+
+  test("keeps partial names, collaborations and unrelated titles intact", () => {
+    for (const title of [
+      "Artist X - Talk",
+      "Artist & Guest - Talk",
+      "Artist-led show",
+      "News - Today",
+      "Artist - ",
+    ]) {
+      expect(playerTitle(title, "Artist")).toBe(title);
+    }
+    expect(playerTitle("Artist - Talk")).toBe("Artist - Talk");
+  });
+});
 
 describe("time helpers", () => {
   test("parseDuration parses HH:MM:SS, MM:SS, SS and invalid input", () => {

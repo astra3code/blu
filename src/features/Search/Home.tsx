@@ -2,15 +2,20 @@ import { createMemo, For, Show } from "solid-js";
 import { t, store, setStore, getSearchResults } from "@stores";
 import {
   getCollection,
+  DISCOVERY_COLLECTION,
   fetchCollection,
   RESERVED_COLLECTIONS,
 } from "@modules/library";
 import { getTrack } from "@modules/trackStore";
 import { getCachedTrackIdsSync } from "@modules/audioCache";
 import { convertSStoHHMMSS, getSavedProgress, parseDuration } from "@utils";
+import Discovery from "./Discovery";
 import StreamItem from "@components/StreamItem";
 
 // Artwork is a single 3 x 3 sheet. Topics run normal searches on demand.
+function caption(value: string) {
+  return value.startsWith("topic_") ? t(value as TranslationKeys) : value;
+}
 type Topic = readonly [
   art: number,
   title: string,
@@ -25,21 +30,36 @@ const genres: Topic[] = [
   [5, "Hip-hop", "Rap", "Hip hop hits"],
 ];
 const picks: Topic[] = [
-  [4, "Late night jazz", "Live sessions", "Jazz live sessions"],
-  [8, "Night drive", "Chill electronic", "Night drive chill electronic mix"],
-  [7, "Unplugged", "Acoustic sessions", "Acoustic unplugged sessions"],
-  [6, "Golden hour", "Afro house", "Afro house sunset mix"],
+  [
+    6,
+    "topic_tanzania_spotlight",
+    "topic_bongo_flava",
+    "Tanzania Bongo Flava Singeli hits",
+  ],
+  [4, "topic_late_night_jazz", "topic_live_sessions", "Jazz live sessions"],
+  [
+    8,
+    "topic_night_drive",
+    "topic_chill_electronic",
+    "Night drive chill electronic mix",
+  ],
+  [
+    7,
+    "topic_unplugged",
+    "topic_acoustic_sessions",
+    "Acoustic unplugged sessions",
+  ],
 ];
 const podcasts: Topic[] = [
-  [1, "Swahili", "East Africa", "Kiswahili podcast"],
-  [5, "Culture", "Conversations", "Arts and culture podcasts"],
-  [6, "Nature", "Field stories", "Nature podcast"],
-  [4, "Music", "Artist interviews", "Artist interview podcast"],
-  [8, "Technology", "Ideas", "Technology podcast"],
-  [3, "Mindfulness", "Wellbeing", "Mindfulness podcast"],
-  [0, "Comedy", "Interviews", "Comedy podcast"],
-  [7, "Storytelling", "Audio fiction", "Audio fiction podcast"],
-  [2, "Sport", "Commentary", "Sports podcast"],
+  [1, "topic_swahili", "topic_east_africa", "Kiswahili podcast"],
+  [5, "topic_culture", "topic_conversations", "Arts and culture podcasts"],
+  [6, "topic_nature", "topic_field_stories", "Nature podcast"],
+  [4, "topic_music", "topic_artist_interviews", "Artist interview podcast"],
+  [8, "topic_technology", "topic_ideas", "Technology podcast"],
+  [3, "topic_mindfulness", "topic_wellbeing", "Mindfulness podcast"],
+  [0, "topic_comedy", "topic_interviews", "Comedy podcast"],
+  [7, "topic_storytelling", "topic_audio_fiction", "Audio fiction podcast"],
+  [2, "topic_sport", "topic_commentary", "Sports podcast"],
 ];
 
 function TopicButton(props: { topic: Topic }) {
@@ -69,8 +89,8 @@ function TopicButton(props: { topic: Topic }) {
         />
       </Show>
       <span class="topic-label">
-        <strong class="truncate">{props.topic[1]}</strong>
-        <small class="truncate">{props.topic[2]}</small>
+        <strong class="truncate">{caption(props.topic[1])}</strong>
+        <small class="truncate">{caption(props.topic[2])}</small>
       </span>
       <i aria-hidden="true" class="ri-arrow-right-s-line" />
     </button>
@@ -106,6 +126,20 @@ export default function Home(props: { category: string }) {
       if (at && at < total - 2) return { item, at, total };
     }
   });
+  const recommendations = createMemo(() => {
+    if (
+      !store.config.discover ||
+      !store.config.librarySections.discovery ||
+      props.category !== "discover"
+    )
+      return [];
+    const skip = new Set(recent().map((item) => item.id));
+    skip.add(store.player.stream.id);
+    return (store.drawer.discovery || [])
+      .filter((item) => item.id && !skip.has(item.id))
+      .sort((a, b) => b.frequency - a.frequency)
+      .slice(0, 5);
+  });
   const shortcuts = createMemo(() => {
     void store.libraryUpdated;
     const sections = store.config.librarySections;
@@ -130,6 +164,9 @@ export default function Home(props: { category: string }) {
 
   return (
     <>
+      <Show when={props.category === "discover" && store.search.focused}>
+        <Discovery focused />
+      </Show>
       <Show when={props.category === "favorites"}>
         <Show
           when={favorites().length}
@@ -174,23 +211,6 @@ export default function Home(props: { category: string }) {
           </div>
         </Show>
       </Show>
-      <Show when={props.category !== "favorites"}>
-        <div class="cover-strip">
-          <For each={spoken() ? podcasts.slice(0, 5) : genres}>
-            {(topic) => <TopicButton topic={topic} />}
-          </For>
-        </div>
-        <Show when={spoken() || !recent().length}>
-          <div>
-            <h2>{t(spoken() ? "home_topics" : "home_picks")}</h2>
-            <div class="topic-list">
-              <For each={spoken() ? podcasts.slice(5) : picks}>
-                {(topic) => <TopicButton topic={topic} />}
-              </For>
-            </div>
-          </div>
-        </Show>
-      </Show>
       <Show when={props.category === "discover"}>
         <Show when={resume()}>
           {(saved) => (
@@ -218,6 +238,53 @@ export default function Home(props: { category: string }) {
             </div>
           )}
         </Show>
+        <Show when={recommendations().length}>
+          <div>
+            <div class="recent-heading">
+              <h2>{t("home_for_you")}</h2>
+              <button
+                type="button"
+                class="home-link"
+                onClick={() => fetchCollection(DISCOVERY_COLLECTION)}
+              >
+                {t("home_view_all")}
+              </button>
+            </div>
+            <For each={recommendations()}>
+              {(item) => (
+                <StreamItem
+                  {...item}
+                  context={{ src: "collection", id: DISCOVERY_COLLECTION }}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
+      </Show>
+      <Show when={props.category !== "favorites"}>
+        <div class="genre-shelf">
+          <h2>{t(spoken() ? "home_podcasts" : "home_genres")}</h2>
+          <div class="cover-strip">
+            <For each={spoken() ? podcasts.slice(0, 5) : genres}>
+              {(topic) => <TopicButton topic={topic} />}
+            </For>
+          </div>
+        </div>
+        <Show when={!spoken() && !store.search.focused}>
+          <Discovery focused={false} />
+        </Show>
+        <Show when={spoken() || !recent().length}>
+          <div>
+            <h2>{t(spoken() ? "home_topics" : "home_picks")}</h2>
+            <div class="topic-list">
+              <For each={spoken() ? podcasts.slice(5) : picks}>
+                {(topic) => <TopicButton topic={topic} />}
+              </For>
+            </div>
+          </div>
+        </Show>
+      </Show>
+      <Show when={props.category === "discover"}>
         <Show when={entries().length}>
           <div>
             <div class="recent-heading">

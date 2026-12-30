@@ -54,14 +54,14 @@ export default function Community() {
       <div class="communityMeta">
         <select
           class="communityFilter"
-          aria-label="Filter community streams"
+          aria-label={t("community_filter")}
           value={filter()}
           onChange={(e) => setFilter(e.currentTarget.value as CommunityFilter)}
         >
-          <option value="songs">Songs</option>
-          <option value="videos">Videos</option>
-          <option value="long">Long videos</option>
-          <option value="verylong">Very long videos</option>
+          <option value="songs">{t("search_filter_music_songs")}</option>
+          <option value="videos">{t("search_videos")}</option>
+          <option value="long">{t("community_long")}</option>
+          <option value="verylong">{t("community_very_long")}</option>
         </select>
 
         <Show when={credits() !== null}>
@@ -75,7 +75,7 @@ export default function Community() {
         when={!isLoading()}
         fallback={
           <div class="loading-container">
-            <i class="ri-loader-3-line loading-spinner"></i>
+            <i class="ri-loader-3-line loading-spinner" />
           </div>
         }
       >

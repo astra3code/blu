@@ -1,0 +1,121 @@
+section header details ul.library-actions {
+  max-width: 88vw;
+  width: min(20rem, 88vw);
+  background: var(--scheme);
+  li {
+    padding: 0;
+    white-space: normal;
+  }
+  button {
+    font-size: 1rem;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.55rem 0.75rem;
+    width: 100%;
+    min-height: 46px;
+    text-align: start;
+  }
+  i {
+    font-size: 1.15rem;
+    color: var(--muted);
+  }
+  li:last-child {
+    border-top: var(--border);
+    color: light-dark(#ab1f2d, #ffa9b1);
+  }
+}
+
+/* Configure Library Modal */
+dialog.configure-library-modal {
+  white-space: normal;
+  max-height: 90dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--size-4);
+  max-width: 24rem;
+  width: min(90vw, 24rem);
+  margin: auto;
+  box-sizing: border-box;
+
+  .configure-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: var(--size-2);
+
+    h4 {
+      margin: 0;
+      font-size: var(--font-size-3);
+      font-weight: var(--font-weight-6);
+      color: var(--text);
+    }
+
+    button.ri-close-large-line {
+      min-width: 44px;
+      min-height: 44px;
+      background: none;
+      border: none;
+      color: var(--text);
+      font-size: var(--font-size-3);
+      cursor: pointer;
+      padding: var(--size-1);
+      border-radius: var(--roundness);
+      opacity: 0.8;
+      transition: opacity 0.2s;
+
+      &:hover {
+        opacity: 1;
+        background-color: var(--onBg2);
+      }
+    }
+  }
+
+  .configure-modal-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--size-1);
+  }
+
+  .configure-item {
+    min-height: 46px;
+    gap: 0.5rem;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--size-2) var(--size-3);
+    border-radius: var(--roundness);
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 0.2s;
+
+    &:hover {
+      background-color: var(--onBg2);
+    }
+
+    .configure-item-label {
+      display: flex;
+      align-items: center;
+      font-weight: var(--font-weight-5);
+      font-size: var(--font-size-2);
+      color: var(--text);
+
+      i {
+        margin-right: var(--size-3);
+        font-size: var(--font-size-3);
+        opacity: 0.8;
+      }
+    }
+
+    > i {
+      font-size: var(--font-size-5);
+      color: var(--text);
+      opacity: 0.6;
+      transition: opacity 0.2s;
+
+      &.toggle-on {
+        opacity: 1;
+      }
+    }
+  }
+}

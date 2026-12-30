@@ -1,5 +1,6 @@
 import { lazy, Show } from "solid-js";
 import { store, setStore, groupQueueByAuthor, t } from "@stores";
+import { beginSwipe } from "@modules/swipe";
 import StreamItem from "@components/StreamItem";
 
 const SortableList = lazy(() => import("@modules/sortable"));
@@ -25,7 +26,15 @@ export default function (props: {
         handle=".ri-draggable"
       >
         {(item: TrackItem, index) => (
-          <div class="queue-row">
+          <div
+            class="queue-row"
+            onPointerDown={(e) => {
+              if (!props.removeMode)
+                beginSwipe(e, (left) => {
+                  if (left) props.onRemove(index());
+                });
+            }}
+          >
             <div inert={props.removeMode}>
               <StreamItem
                 id={item.id}

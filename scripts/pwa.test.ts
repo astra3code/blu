@@ -41,13 +41,16 @@ describe("custom PWA build output", () => {
     expect(existsSync(indexPath)).toBe(true);
 
     const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
-    expect(manifest.short_name).toBe("Ytify");
+    expect(manifest.short_name).toBe("Blu");
+    expect(manifest.name).toBe("Blu");
     expect(manifest.display).toBe("standalone");
     expect(manifest.theme_color).toBe(manifest.background_color);
     expect(Array.isArray(manifest.icons)).toBe(true);
     expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 
     const html = readFileSync(indexPath, "utf-8");
+    expect(html).toContain("<title>Blu</title>");
+    expect(html).not.toContain("ytify.pp.ua");
     expect(html).toContain(
       'name="theme-color" content="' + manifest.theme_color + '"',
     );

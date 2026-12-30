@@ -26,7 +26,7 @@ export default function () {
       alt={
         store.player.stream.title
           ? "Media Artwork for " + store.player.stream.title
-          : "ytify"
+          : "Blu"
       }
       onLoad={() => {
         if (

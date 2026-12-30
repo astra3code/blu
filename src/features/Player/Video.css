@@ -1,0 +1,383 @@
+#playerSection.video-mode {
+  --video-gap: clamp(.85rem,2.6dvh,1.75rem);
+  padding-bottom: 0;
+  .video-wash {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 70dvh;
+    z-index: -1;
+    overflow: hidden;
+    pointer-events: none;
+    mask-image: linear-gradient(black, transparent);
+    img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      filter: blur(42px) saturate(0.55);
+      opacity: 0.32;
+      mix-blend-mode: luminosity;
+    }
+  }
+  .topShelf .player-back {
+    display: grid;
+  }
+  article {
+    justify-content: flex-start;
+    flex: none;
+    gap: var(--video-gap);
+    max-width: 36rem;
+    margin-inline: auto;
+    height: auto;
+    min-height: 0;
+  }
+  .mediaDetails,
+  .slider,
+  .mainShelf {
+    max-width: 100%;
+  }
+  .mediaDetails {
+    #title {
+      font-size: clamp(1.1rem, 5vw, 1.38rem);
+    }
+    #author {
+      margin-top: 0.3rem;
+    }
+  }
+  .slider {
+    margin-block: 0.15rem;
+  }
+  .wave {
+    height: clamp(44px, 7dvh, 66px);
+  }
+  .mainShelf #playButton {
+    font-size: clamp(3.75rem, 9.8dvh, 5.25rem);
+  }
+  .bottomShelf {
+    display: none;
+  }
+  .up-next {
+    margin-top: 0.45rem;
+    border-top: 1px solid var(--borderColor);
+    padding-top: 0.4rem;
+    padding-bottom: max(0.8rem, env(safe-area-inset-bottom));
+    min-width: 0;
+    h2 {
+      font-size: 1.03rem;
+      letter-spacing: -0.015em;
+      font-weight: 650;
+    }
+    .next-header,
+    .next-empty,
+    button {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+      gap: 0.45rem;
+    }
+    .next-header,
+    .next-empty {
+      justify-content: space-between;
+      font-size: 0.88rem;
+      line-height: 1.3;
+      button {
+        color: var(--accent);
+        font-weight: 600;
+        padding-inline: 0.25rem;
+      }
+      i {
+        font-size: 1.2rem;
+      }
+    }
+    .next-empty {
+      color: var(--muted);
+    }
+    .next-track {
+      width: 100%;
+      padding-block: 0.3rem;
+      text-align: start;
+      gap: 0.8rem;
+      img {
+        width: 3.2rem;
+        aspect-ratio: 1;
+        object-fit: cover;
+        border-radius: 0.6rem;
+      }
+      span {
+        flex: 1;
+        min-width: 0;
+      }
+      strong,
+      small {
+        display: block;
+      }
+      strong {
+        font-size: 0.95rem;
+        font-weight: 600;
+      }
+      small {
+        font-size: 0.83rem;
+        color: var(--muted);
+      }
+      i {
+        font-size: 1.3rem;
+        padding-inline: 0.6rem;
+      }
+    }
+  }
+  @media (max-height: 700px) {
+    --video-gap: .8rem;
+    .up-next {
+      margin-top: 0;
+    }
+    .topShelf {
+      padding-block: max(0.4rem, env(safe-area-inset-top)) 0.35rem;
+    }
+    .player-modes {
+      margin-bottom: 0.8rem;
+    }
+  }
+  @media (orientation: landscape) {
+    padding-inline: max(
+      3.2vw,
+      env(safe-area-inset-left),
+      env(safe-area-inset-right)
+    );
+    .topShelf {
+      max-width: 76rem;
+    }
+    article {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(15.5rem, 1fr);
+      grid-template-rows: auto auto auto auto;
+      max-width: 76rem;
+      align-items: center;
+      column-gap: clamp(1rem, 4vw, 4rem);
+      margin-block: auto;
+      .watcher {
+        grid-area: 1 / 1 / -1 / 2;
+      }
+      > :not(.watcher) {
+        grid-column: 2;
+        min-width: 0;
+      }
+      .up-next {
+        width: 100%;
+      }
+      .mediaDetails #title {
+        font-size: clamp(1.05rem, 2vw, 1.4rem);
+      }
+    }
+  }
+  @media (orientation: landscape) and (max-height: 480px) {
+    --video-gap: .25rem;
+    article {
+      margin-block: auto;
+    }
+    .mainShelf #playButton {
+      font-size: 3.3rem;
+    }
+    .up-next {
+      padding-block: 0;
+    }
+    .up-next .next-header {
+      min-height: 38px;
+    }
+    .up-next .next-empty {
+      display: none;
+    }
+    .up-next .next-track img {
+      width: 2.1rem;
+    }
+    .up-next .next-track small {
+      display: none;
+    }
+  }
+}
+
+#playerSection .watcher {
+  background: #101011;
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16/9;
+  border-radius: 1.05rem;
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: 0 0.8rem 2rem #0003;
+  color: #fff;
+  video {
+    width: 100%;
+    height: 100%;
+    position: absolute;
+    inset: 0;
+    object-fit: contain;
+    &[data-fit="cover"] {
+      object-fit: cover;
+    }
+    &::cue {
+      color: white;
+      background: #111e;
+      font-size: clamp(14px, 2vw, 20px);
+    }
+  }
+  .video-surface {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    &:hover {
+      background: none;
+    }
+    &::after {
+      display: none;
+    }
+  }
+  .video-loading {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 1em;
+    height: 1em;
+    line-height: 1;
+    font-size: 2rem;
+    pointer-events: none;
+  }
+  .watcher-controls {
+    position: absolute;
+    inset: auto 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 1.45rem 0.4rem 0.2rem 0.75rem;
+    pointer-events: none;
+    background: linear-gradient(transparent, #000b);
+    transition: opacity 0.18s ease;
+    > * {
+      pointer-events: auto;
+    }
+    label,
+    button {
+      color: white;
+      display: grid;
+      place-items: center;
+      position: relative;
+      min-width: 44px;
+      min-height: 44px;
+      font-size: 0.84rem;
+      font-weight: 600;
+      border-radius: 0.65rem;
+      &:hover {
+        background: #ffffff21;
+      }
+      &:focus-within {
+        outline: 2px solid var(--accent);
+        outline-offset: -2px;
+      }
+    }
+    .quality {
+      margin-inline-end: auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.15rem;
+      padding-inline: 0.4rem;
+      i {
+        transform: rotate(90deg);
+        font-size: 1.15rem;
+      }
+    }
+    .subtitles span {
+      border: 1.5px solid currentColor;
+      border-radius: 0.22rem;
+      font-size: 0.7rem;
+      line-height: 1.2;
+      padding: 1px 3px;
+      font-weight: 700;
+    }
+    .subtitles.enabled span {
+      color: #1c1c1d;
+      background: #f6b3c6;
+      border-color: #f6b3c6;
+    }
+    button[aria-pressed="true"] {
+      color: #f6b3c6;
+    }
+    svg {
+      width: 22px;
+      height: 22px;
+      fill: none;
+      stroke: currentColor;
+      stroke-width: 1.85;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+    }
+    select {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      inset: 0;
+      opacity: 0;
+      font-size: 1rem;
+    }
+  }
+  &:fullscreen,
+  &.video-full {
+    position: fixed;
+    inset: 0;
+    width: 100dvw;
+    height: 100dvh;
+    aspect-ratio: auto;
+    max-width: none;
+    border-radius: 0;
+    z-index: 30;
+    background: black;
+    video::cue {
+      font-size: clamp(18px, 2vw, 26px);
+    }
+    .watcher-controls {
+      padding-inline: max(
+        1rem,
+        env(safe-area-inset-left),
+        env(safe-area-inset-right)
+      );
+      padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+      background: linear-gradient(transparent, #000b 60%);
+    }
+    &.controls-hidden .watcher-controls:not(:has(:focus-visible)) {
+      opacity: 0;
+      > * {
+        pointer-events: none;
+      }
+    }
+  }
+  .full-transport {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    font-size: 0.8rem;
+    font-variant-numeric: tabular-nums;
+    input {
+      min-width: 0;
+      flex: 1;
+      min-height: 44px;
+      cursor: pointer;
+      touch-action: none;
+    }
+    button {
+      font-size: 2.4rem;
+    }
+  }
+}
+
+/* In-app fullscreen fallback on mobile browsers without element fullscreen. */
+#playerSection.video-mode:has(.video-full) {
+  .player-modes,
+  .topShelf,
+  article > :not(.watcher) {
+    display: none;
+  }
+  article {
+    container-type: normal;
+  }
+}

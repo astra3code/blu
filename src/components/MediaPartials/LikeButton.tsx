@@ -26,7 +26,7 @@ export default function (props: { menu?: boolean }) {
       type="button"
       aria-label={
         isNavidrome()
-          ? "Star"
+          ? t("nav_star")
           : t(isMusic() ? "library_favorites" : "library_liked")
       }
       aria-pressed={isLiked() ? "true" : "false"}

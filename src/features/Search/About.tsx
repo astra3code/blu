@@ -4,7 +4,7 @@ import { t } from "@stores";
 export default function () {
   return (
     <div class="about">
-      <img class="about-logo" src="/logo/icon.svg" alt="ytify" />
+      <img class="about-logo" src="/logo/icon.svg" alt="Blu" />
       {t("about_description")}
       <br />
       <p>

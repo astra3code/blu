@@ -1,6 +1,6 @@
-import { createSignal, For, onCleanup, createEffect } from "solid-js";
+import { createSignal, For, onCleanup, createEffect, Show } from "solid-js";
 import { store, setStore, t } from "@stores";
-import { stripTopic } from "@utils";
+import { stripTopic, lsGet, lsSet } from "@utils";
 
 interface LyricLine {
   time?: number;
@@ -151,8 +151,32 @@ export default function (props: { onClose: () => void }) {
   ]);
   const [activeLine, setActiveLine] = createSignal(-1);
   let lyricsSection!: HTMLDivElement;
+  const [size, setSize] = createSignal(
+    Math.min(3, Math.max(0, Number(lsGet("lyrics_size") ?? 1) || 0)),
+  );
+  const [follow, setFollow] = createSignal(true);
+  const timed = () => lrcMap().some((line) => typeof line.time === "number");
+  function resize(change: number) {
+    const next = size() + change;
+    setSize(next);
+    lsSet("lyrics_size", String(next));
+    requestAnimationFrame(() => center(activeLine()));
+  }
+  function center(index: number) {
+    if (!follow() || index < 0 || !lyricsSection) return;
+    const line = lyricsSection.children[index] as HTMLElement | undefined;
+    if (!line) return;
+    lyricsSection.scrollTo({
+      top:
+        line.offsetTop + (line.offsetHeight - lyricsSection.clientHeight) / 2,
+      behavior: matchMedia("(prefers-reduced-motion:reduce)").matches
+        ? "instant"
+        : "smooth",
+    });
+  }
 
   function applyLyrics(result: CachedLyrics, isActive: () => boolean) {
+    setFollow(true);
     setLrcMap(result.lines);
     setActiveLine(-1);
 
@@ -165,30 +189,23 @@ export default function (props: { onClose: () => void }) {
 
     const parsedLines = result.lines;
     let lastIndex = -1;
+    const sync = (d: number) => {
+      if (!isActive()) return;
+      let currentIndex = -1;
+      for (let i = 0; i < parsedLines.length; i++) {
+        const time = parsedLines[i].time;
+        if (typeof time !== "number" || time > d) break;
+        currentIndex = i;
+      }
+      if (currentIndex === lastIndex) return;
+      lastIndex = currentIndex;
+      setActiveLine(currentIndex);
+      center(currentIndex);
+    };
     setStore((s) => {
-      s.player.lrcSync = (d: number) => {
-        if (!isActive()) return;
-        let currentIndex = -1;
-        for (let i = 0; i < parsedLines.length; i++) {
-          const time = parsedLines[i].time;
-          if (typeof time === "number" && time <= d) {
-            currentIndex = i;
-          } else {
-            break;
-          }
-        }
-
-        if (currentIndex !== lastIndex) {
-          lastIndex = currentIndex;
-          setActiveLine(currentIndex);
-          if (currentIndex < 0) return;
-          lyricsSection?.children[currentIndex]?.scrollIntoView({
-            block: "center",
-            behavior: "smooth",
-          });
-        }
-      };
+      s.player.lrcSync = sync;
     });
+    requestAnimationFrame(() => sync(store.player.audio.currentTime));
   }
 
   createEffect(
@@ -278,23 +295,65 @@ export default function (props: { onClose: () => void }) {
   });
 
   return (
-    <div ref={lyricsSection} class="lyrics">
-      <For each={lrcMap()}>
-        {(item, i) => (
-          <p
-            class={{
-              active: activeLine() === i(),
-              seekable: typeof item.time === "number",
-            }}
+    <div class="lyrics" style={{ "--lyric-size": 1 + size() * 0.22 + "rem" }}>
+      <div class="lyric-tools">
+        <Show when={timed()}>
+          <button
+            type="button"
+            aria-pressed={follow() ? "true" : "false"}
             onClick={() => {
-              if (typeof item.time !== "number") return;
-              store.player.audio.currentTime = item.time;
+              setFollow(!follow());
+              requestAnimationFrame(() => center(activeLine()));
             }}
           >
-            {item.text}
-          </p>
-        )}
-      </For>
+            {t("lyrics_follow")}
+          </button>
+        </Show>
+        <button
+          type="button"
+          disabled={size() <= 0}
+          aria-label={t("lyrics_smaller")}
+          onClick={() => resize(-1)}
+        >
+          A−
+        </button>
+        <button
+          type="button"
+          class="tooltip-right"
+          disabled={size() >= 3}
+          aria-label={t("lyrics_larger")}
+          onClick={() => resize(1)}
+        >
+          A+
+        </button>
+      </div>
+      <div
+        class="lyric-lines"
+        ref={lyricsSection}
+        onWheel={() => setFollow(false)}
+        onTouchMove={() => setFollow(false)}
+      >
+        <For each={lrcMap()}>
+          {(item, i) => (
+            <Show
+              when={typeof item.time === "number"}
+              fallback={<p>{item.text}</p>}
+            >
+              <button
+                type="button"
+                aria-current={activeLine() === i() ? "true" : undefined}
+                onClick={() => {
+                  const time = item.time!;
+                  store.player.audio.currentTime = time;
+                  store.player.lrcSync?.(time);
+                }}
+              >
+                {item.text}
+              </button>
+            </Show>
+          )}
+        </For>
+      </div>
     </div>
   );
 }
