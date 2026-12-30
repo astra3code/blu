@@ -14,6 +14,9 @@ describe("custom PWA build output", () => {
     expect(sw).toContain('"/index.html"');
     expect(sw).toContain('"/manifest.webmanifest"');
     expect(sw).toContain('"/remixicon.woff2"');
+    // The browse covers and scrubber must still render after an offline reload.
+    expect(sw).toMatch(/"\/assets\/covers-[^"]+\.webp"/);
+    expect(sw).toMatch(/"\/assets\/wave-[^"]+\.svg"/);
     expect(sw).toContain('"/logo/icon.svg"');
     expect(sw).toContain('"/logo/x192.png"');
     expect(sw).toContain('"/logo/x512.png"');
@@ -40,10 +43,14 @@ describe("custom PWA build output", () => {
     const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
     expect(manifest.short_name).toBe("Ytify");
     expect(manifest.display).toBe("standalone");
+    expect(manifest.theme_color).toBe(manifest.background_color);
     expect(Array.isArray(manifest.icons)).toBe(true);
     expect(manifest.icons.length).toBeGreaterThanOrEqual(3);
 
     const html = readFileSync(indexPath, "utf-8");
+    expect(html).toContain(
+      'name="theme-color" content="' + manifest.theme_color + '"',
+    );
     expect(html).toMatch(
       /<link rel="manifest" href="\/manifest\.webmanifest"\s*\/?>/,
     );

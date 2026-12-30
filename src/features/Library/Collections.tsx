@@ -1,11 +1,13 @@
-import { For, Show, createMemo } from "solid-js";
+import { For, createMemo } from "solid-js";
 import { t, store } from "@stores";
+import { getCachedTrackIdsSync } from "@modules/audioCache";
 import { type LibrarySectionKey } from "@config";
 import {
   CACHED_COLLECTION,
   DISCOVERY_COLLECTION,
   fetchCollection,
   getCollectionsKeys,
+  getCollection,
   getMeta,
   RESERVED_COLLECTIONS,
 } from "@modules/library";
@@ -24,7 +26,7 @@ export default function (props: {
   };
 
   const visibleCollections = createMemo(() => {
-    store.libraryUpdated;
+    void store.libraryUpdated;
     return getCollectionsKeys()
       .filter((item) =>
         props.scope === "quickAccess"
@@ -57,68 +59,52 @@ export default function (props: {
       props.scope === "quickAccess" && store.config.librarySections.discovery,
   );
 
-  const hasVisibleItems = createMemo(
-    () => visibleCollections().length > 0 || showCached() || showDiscovery(),
-  );
+  const tiles = createMemo(() => {
+    void store.libraryUpdated;
+    const keys = [...sortedCollections()];
+    if (showCached()) keys.push(CACHED_COLLECTION);
+    if (showDiscovery()) keys.push(DISCOVERY_COLLECTION);
+    return keys.map((id) => ({
+      id,
+      count:
+        id === CACHED_COLLECTION
+          ? getCachedTrackIdsSync().length
+          : id === DISCOVERY_COLLECTION
+            ? store.drawer.discovery.length
+            : getCollection(id).length,
+    }));
+  });
 
   return (
     <div class="collection-list">
-      <Show
-        when={hasVisibleItems()}
+      <For
+        each={tiles()}
         fallback={<p class="fallback">{t("library_empty")}</p>}
       >
-        <For each={sortedCollections()}>
-          {(item) => (
-            <a
-              href={"?collection=" + item}
-              class="clxn_item"
-              onClick={(e) => {
-                e.preventDefault();
-                fetchCollection(item);
-              }}
-            >
-              <Show
-                when={item in RESERVED_COLLECTIONS}
-                fallback={
-                  <>
-                    <i class="ri-play-list-2-fill"></i>
-                    {item}
-                  </>
-                }
-              >
-                <i class={RESERVED_COLLECTIONS[item][0]}></i>
-                {t(RESERVED_COLLECTIONS[item][1])}
-              </Show>
-            </a>
-          )}
-        </For>
-        <Show when={showCached()}>
+        {(item) => (
           <a
-            href={"?collection=" + CACHED_COLLECTION}
+            href={"?collection=" + encodeURIComponent(item.id)}
             class="clxn_item"
             onClick={(e) => {
               e.preventDefault();
-              fetchCollection(CACHED_COLLECTION);
+              fetchCollection(item.id);
             }}
           >
-            <i class={RESERVED_COLLECTIONS[CACHED_COLLECTION][0]}></i>
-            {t(RESERVED_COLLECTIONS[CACHED_COLLECTION][1])}
+            <i
+              aria-hidden="true"
+              class={
+                RESERVED_COLLECTIONS[item.id]?.[0] || "ri-play-list-2-fill"
+              }
+            />
+            <span>
+              {item.id in RESERVED_COLLECTIONS
+                ? t(RESERVED_COLLECTIONS[item.id][1])
+                : item.id}
+            </span>
+            <strong>{item.count}</strong>
           </a>
-        </Show>
-        <Show when={showDiscovery()}>
-          <a
-            href={"?collection=" + DISCOVERY_COLLECTION}
-            class="clxn_item"
-            onClick={(e) => {
-              e.preventDefault();
-              fetchCollection(DISCOVERY_COLLECTION);
-            }}
-          >
-            <i class={RESERVED_COLLECTIONS[DISCOVERY_COLLECTION][0]}></i>
-            {t(RESERVED_COLLECTIONS[DISCOVERY_COLLECTION][1])}
-          </a>
-        </Show>
-      </Show>
+        )}
+      </For>
     </div>
   );
 }

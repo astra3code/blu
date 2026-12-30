@@ -1,4 +1,4 @@
-import { setStore, store } from "@stores";
+import { setStore, store, t } from "@stores";
 import {
   addToCollection,
   getCollection,
@@ -7,24 +7,38 @@ import {
 import { createSignal } from "solid-js";
 import { isTopicAuthor } from "@utils";
 
-export default function () {
-  const item = () => store.actionsMenu || store.player.stream;
+export default function (props: { menu?: boolean }) {
+  const item = () => (props.menu && store.actionsMenu) || store.player.stream;
   const isNavidrome = () => item().id.startsWith("nd:");
   const isMusic = () => isTopicAuthor(item().author) || isNavidrome();
   const collection = () => (isMusic() ? "favorites" : "liked");
-  const icon = () => (isMusic() ? "ri-heart" : "ri-thumb-up");
 
   const [isLiked, setIsLiked] = createSignal(() => {
     const cur = item();
     if (!cur.id) return false;
     if (cur.id.startsWith("nd:")) return Boolean(cur.audioMeta?.starred);
+    void store.libraryUpdated;
     return getCollection(collection()).includes(cur.id);
   });
 
   return (
-    <i
-      aria-label={isNavidrome() ? "Star" : `${collection()}`}
-      class={`${icon()}-${isLiked() ? "fill" : "line"}`}
+    <button
+      type="button"
+      aria-label={
+        isNavidrome()
+          ? "Star"
+          : t(isMusic() ? "library_favorites" : "library_liked")
+      }
+      aria-pressed={isLiked() ? "true" : "false"}
+      class={
+        isMusic()
+          ? isLiked()
+            ? "ri-heart-fill"
+            : "ri-heart-line"
+          : isLiked()
+            ? "ri-thumb-up-fill"
+            : "ri-thumb-up-line"
+      }
       onClick={async (e) => {
         e.stopPropagation();
         const cur = item();
@@ -69,6 +83,6 @@ export default function () {
 
         setIsLiked(next);
       }}
-    ></i>
+    />
   );
 }

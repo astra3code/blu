@@ -111,7 +111,8 @@
       color: var(--text2);
     }
 
-    & i {
+    & i,
+    & button {
       font-size: var(--font-size-3);
       font-weight: var(--font-weight-3);
       flex-shrink: 0;
@@ -125,7 +126,12 @@
     width: 100%;
     box-sizing: border-box;
 
-    i {
+    button {
+      min-height: 44px;
+      padding: 0;
+    }
+    i,
+    button {
       text-align: center;
       flex: 1;
       font-style: inherit !important;

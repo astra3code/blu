@@ -1,5 +1,6 @@
 // Mock browser globals for test environment
-if (typeof (globalThis as any).location === "undefined") {
+const mockLocation = typeof globalThis.location === "undefined";
+if (mockLocation) {
   (globalThis as any).location = new URL("https://ytify.app/");
 }
 if (typeof (globalThis as any).document === "undefined") {
@@ -30,7 +31,14 @@ if (typeof (globalThis as any).navigator === "undefined") {
   };
 }
 
-import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import {
+  describe,
+  expect,
+  test,
+  beforeEach,
+  afterEach,
+  afterAll,
+} from "bun:test";
 import { flush } from "solid-js";
 import { store, setStore } from "../src/store";
 import {
@@ -41,6 +49,11 @@ import {
 
 describe("sponsorBlock module", () => {
   const originalFetch = globalThis.fetch;
+
+  afterAll(() => {
+    // Do not change how later suites resolve same-origin links.
+    if (mockLocation) Reflect.deleteProperty(globalThis, "location");
+  });
 
   beforeEach(() => {
     setStore((s) => {

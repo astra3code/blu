@@ -1,0 +1,281 @@
+import { createMemo, For, Show } from "solid-js";
+import { t, store, setStore, getSearchResults } from "@stores";
+import {
+  getCollection,
+  fetchCollection,
+  RESERVED_COLLECTIONS,
+} from "@modules/library";
+import { getTrack } from "@modules/trackStore";
+import { getCachedTrackIdsSync } from "@modules/audioCache";
+import { convertSStoHHMMSS, getSavedProgress, parseDuration } from "@utils";
+import StreamItem from "@components/StreamItem";
+
+// Artwork is a single 3 x 3 sheet. Topics run normal searches on demand.
+type Topic = readonly [
+  art: number,
+  title: string,
+  subtitle: string,
+  query: string,
+];
+const genres: Topic[] = [
+  [0, "Afrobeats", "Lagos", "Afrobeats hits"],
+  [1, "Bongo Flava", "Dar es Salaam", "Bongo Flava hits"],
+  [2, "Amapiano", "Johannesburg", "Amapiano hits"],
+  [3, "R&B", "Soul", "R&B soul mix"],
+  [5, "Hip-hop", "Rap", "Hip hop hits"],
+];
+const picks: Topic[] = [
+  [4, "Late night jazz", "Live sessions", "Jazz live sessions"],
+  [8, "Night drive", "Chill electronic", "Night drive chill electronic mix"],
+  [7, "Unplugged", "Acoustic sessions", "Acoustic unplugged sessions"],
+  [6, "Golden hour", "Afro house", "Afro house sunset mix"],
+];
+const podcasts: Topic[] = [
+  [1, "Swahili", "East Africa", "Kiswahili podcast"],
+  [5, "Culture", "Conversations", "Arts and culture podcasts"],
+  [6, "Nature", "Field stories", "Nature podcast"],
+  [4, "Music", "Artist interviews", "Artist interview podcast"],
+  [8, "Technology", "Ideas", "Technology podcast"],
+  [3, "Mindfulness", "Wellbeing", "Mindfulness podcast"],
+  [0, "Comedy", "Interviews", "Comedy podcast"],
+  [7, "Storytelling", "Audio fiction", "Audio fiction podcast"],
+  [2, "Sport", "Commentary", "Sports podcast"],
+];
+
+function TopicButton(props: { topic: Topic }) {
+  const art = () => props.topic[0];
+  return (
+    <button
+      type="button"
+      class="topic"
+      onClick={() => {
+        store.nav.search.ref?.scrollTo({ top: 0, behavior: "instant" });
+        setStore((s) => {
+          s.search.page = 1;
+          s.search.results = [];
+          s.config.searchFilter = "all";
+        });
+        void getSearchResults(true, props.topic[3], "all");
+      }}
+    >
+      <Show when={store.config.loadImage}>
+        <span
+          class="topic-cover"
+          aria-hidden="true"
+          style={{
+            "background-position":
+              (art() % 3) * 50 + "% " + Math.floor(art() / 3) * 50 + "%",
+          }}
+        />
+      </Show>
+      <span class="topic-label">
+        <strong class="truncate">{props.topic[1]}</strong>
+        <small class="truncate">{props.topic[2]}</small>
+      </span>
+      <i aria-hidden="true" class="ri-arrow-right-s-line" />
+    </button>
+  );
+}
+
+function collectionPreview(id: "history" | "favorites") {
+  void store.libraryUpdated;
+  if (
+    !store.config.librarySections[id] ||
+    (id === "history" && !store.config.history)
+  )
+    return [];
+  return getCollection(id)
+    .slice(0, 12)
+    .flatMap((key) => {
+      const item = getTrack(key);
+      return item ? [item] : [];
+    });
+}
+
+export default function Home(props: { category: string }) {
+  const spoken = () => props.category === "podcasts";
+  const favorites = createMemo(() =>
+    props.category === "favorites" ? collectionPreview("favorites") : [],
+  );
+  const recent = createMemo(() => collectionPreview("history"));
+  const resume = createMemo(() => {
+    for (const item of recent()) {
+      if (item.id === store.player.stream.id) continue;
+      const at = getSavedProgress(item.id);
+      const total = parseDuration(item.duration || "");
+      if (at && at < total - 2) return { item, at, total };
+    }
+  });
+  const shortcuts = createMemo(() => {
+    void store.libraryUpdated;
+    const sections = store.config.librarySections;
+    return (["cached", "listenLater", "favorites"] as const).flatMap((id) => {
+      if (
+        !sections[id] ||
+        (id === "cached" && store.config.cachingMode === "off")
+      )
+        return [];
+      const count = (
+        id === "cached" ? getCachedTrackIdsSync() : getCollection(id)
+      ).length;
+      return count ? [{ id, count }] : [];
+    });
+  });
+  const entries = createMemo(() =>
+    recent()
+      .filter((item) => item.id !== resume()?.item.id)
+      .slice(0, 5),
+  );
+  const historyContext = { src: "collection", id: "history" } as const;
+
+  return (
+    <>
+      <Show when={props.category === "favorites"}>
+        <Show
+          when={favorites().length}
+          fallback={
+            <div class="empty-favorites">
+              <i aria-hidden="true" class="ri-heart-line" />
+              <p>{t("home_empty_favorites")}</p>
+              <button
+                type="button"
+                class="home-link"
+                onClick={() =>
+                  document
+                    .querySelector<HTMLInputElement>(".superInput")
+                    ?.focus()
+                }
+              >
+                {t("home_search")}
+              </button>
+            </div>
+          }
+        >
+          <div>
+            <div class="recent-heading">
+              <h2>{t("library_favorites")}</h2>
+              <button
+                type="button"
+                class="home-link"
+                onClick={() => fetchCollection("favorites")}
+              >
+                {t("home_view_all")}
+              </button>
+            </div>
+            <For each={favorites()}>
+              {(item) => (
+                <StreamItem
+                  {...item}
+                  type="song"
+                  context={{ src: "collection", id: "favorites" }}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
+      </Show>
+      <Show when={props.category !== "favorites"}>
+        <div class="cover-strip">
+          <For each={spoken() ? podcasts.slice(0, 5) : genres}>
+            {(topic) => <TopicButton topic={topic} />}
+          </For>
+        </div>
+        <Show when={spoken() || !recent().length}>
+          <div>
+            <h2>{t(spoken() ? "home_topics" : "home_picks")}</h2>
+            <div class="topic-list">
+              <For each={spoken() ? podcasts.slice(5) : picks}>
+                {(topic) => <TopicButton topic={topic} />}
+              </For>
+            </div>
+          </div>
+        </Show>
+      </Show>
+      <Show when={props.category === "discover"}>
+        <Show when={resume()}>
+          {(saved) => (
+            <div class="continue-card">
+              <h2>{t("home_continue")}</h2>
+              <StreamItem
+                {...saved().item}
+                resume
+                type="video"
+                context={historyContext}
+              />
+              <div class="listening-progress">
+                <progress
+                  value={saved().at}
+                  max={saved().total}
+                  aria-label={t("player_position")}
+                />
+                <span>
+                  {t(
+                    "home_remaining",
+                    convertSStoHHMMSS(saved().total - saved().at),
+                  )}
+                </span>
+              </div>
+            </div>
+          )}
+        </Show>
+        <Show when={entries().length}>
+          <div>
+            <div class="recent-heading">
+              <h2>{t("nd_sort_played")}</h2>
+              <button
+                type="button"
+                class="home-link"
+                onClick={() => fetchCollection("history")}
+              >
+                {t("library_history")}
+              </button>
+            </div>
+            <For each={entries()}>
+              {(item) => (
+                <StreamItem {...item} type="video" context={historyContext} />
+              )}
+            </For>
+          </div>
+        </Show>
+        <Show when={shortcuts().length}>
+          <div>
+            <h2>{t("library_quick_access")}</h2>
+            <div class="home-shortcuts">
+              <For each={shortcuts()}>
+                {(item) => (
+                  <button
+                    type="button"
+                    onClick={() => fetchCollection(item.id)}
+                  >
+                    <i
+                      aria-hidden="true"
+                      class={RESERVED_COLLECTIONS[item.id][0]}
+                    />
+                    <span>
+                      {t(
+                        item.id === "cached"
+                          ? "home_offline"
+                          : RESERVED_COLLECTIONS[item.id][1],
+                      )}
+                    </span>
+                    <strong>{item.count}</strong>
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+        <button
+          type="button"
+          class="home-link"
+          onClick={async () =>
+            (await import("@modules/importYouTubePlaylist")).default()
+          }
+        >
+          <i class="ri-import-line" aria-hidden="true" />
+          {t("library_import_yt_playlist")}
+        </button>
+      </Show>
+    </>
+  );
+}

@@ -31,11 +31,12 @@ export default function HeaderActions() {
           ></i>
         </Show>
         <Show when={store.nav.active !== "settings"}>
-          <i
+          <button
+            type="button"
             class="ri-settings-line"
             aria-label={t("nav_settings")}
             onClick={() => openSubView("settings")}
-          ></i>
+          />
         </Show>
       </div>
 

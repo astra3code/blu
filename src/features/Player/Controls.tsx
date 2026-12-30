@@ -1,22 +1,32 @@
+import { PlayButton, PlayNextButton } from "@components/MediaPartials";
 import {
-  LikeButton,
-  PlayButton,
-  PlayNextButton,
-} from "@components/MediaPartials";
-import { store, setStore, playPrev, setVolume, updateParam, t } from "@stores";
+  store,
+  setStore,
+  playPrev,
+  shuffleQueue,
+  setVolume,
+  updateParam,
+  t,
+} from "@stores";
 import { VOLUME_PRESETS } from "@config";
 import {
   convertSStoHHMMSS,
   setSavedProgress,
   removeSavedProgress,
 } from "@utils";
-import { Accessor, For, onSettled, Setter, Show } from "solid-js";
+import { Accessor, createSignal, For, onSettled, Setter, Show } from "solid-js";
 
 export default function (_: {
   showLyrics: Accessor<boolean>;
   setShowLyrics: Setter<boolean>;
 }) {
   let slider!: HTMLInputElement;
+  const [preview, setPreview] = createSignal<number | null>(null);
+  const elapsed = () => preview() ?? store.player.currentTime;
+  const duration = () =>
+    Number.isFinite(store.player.fullDuration) ? store.player.fullDuration : 0;
+  const percent = () =>
+    duration() ? Math.min(100, (elapsed() / duration()) * 100) + "%" : "0%";
 
   onSettled(() => {
     const stop = (e: Event) => e.stopPropagation();
@@ -39,65 +49,69 @@ export default function (_: {
 
   return (
     <>
-      <span class="slider">
-        <input
-          type="range"
-          value={store.player.currentTime}
-          max={store.player.fullDuration}
-          ref={slider}
-          onChange={(e) => {
-            store.player.audio.currentTime = parseInt(e.target.value);
-          }}
-          onPointerUp={() => slider.blur()}
-          onPointerCancel={() => slider.blur()}
-        />
-        <div>
-          <p id="currentDuration">
-            {convertSStoHHMMSS(store.player.currentTime)}
-          </p>
-          <p id="fullDuration">
-            {convertSStoHHMMSS(store.player.fullDuration)}
-          </p>
+      <div class="slider">
+        <span>{convertSStoHHMMSS(elapsed())}</span>
+        <div class="wave" style={{ "--position": percent() }}>
+          <input
+            type="range"
+            aria-label={t("player_position")}
+            aria-valuetext={convertSStoHHMMSS(elapsed())}
+            value={elapsed()}
+            max={duration()}
+            disabled={!duration()}
+            ref={slider}
+            onInput={() => setPreview(slider.valueAsNumber)}
+            onChange={() => {
+              const at = slider.valueAsNumber;
+              store.player.audio.currentTime = at;
+              setStore((s) => {
+                s.player.currentTime = at;
+              });
+              setPreview(null);
+              updatePositionState();
+            }}
+            onPointerCancel={() => setPreview(null)}
+            onBlur={() => setPreview(null)}
+          />
         </div>
-      </span>
+        <span>{convertSStoHHMMSS(duration())}</span>
+      </div>
 
       <div class="mainShelf">
-        <Show when={store.queue.history.length}>
-          <button
-            aria-label={t("player_play_previous")}
-            class="ri-skip-back-fill"
-            id="playPrevButton"
-            onClick={playPrev}
-          ></button>
-        </Show>
-
         <button
-          aria-label={t("player_seek_backward")}
-          class="ri-replay-15-line"
-          id="seekBwdButton"
-          onClick={() => {
-            store.player.audio.currentTime -= 15;
-          }}
-        ></button>
-
+          type="button"
+          class="ri-shuffle-line"
+          aria-label={t("queue_shuffle")}
+          disabled={store.queue.list.length < 2}
+          onClick={shuffleQueue}
+        />
+        <button
+          aria-label={t("player_play_previous")}
+          class="ri-skip-back-fill"
+          id="playPrevButton"
+          disabled={!store.queue.history.length}
+          onClick={playPrev}
+        />
         <PlayButton />
-
+        <PlayNextButton />
         <button
-          aria-label={t("player_seek_forward")}
-          class="ri-forward-15-line"
-          id="seekFwdButton"
+          aria-label={t("player_loop")}
+          aria-pressed={store.player.loop ? "true" : "false"}
+          class="ri-repeat-fill"
           onClick={() => {
-            store.player.audio.currentTime += 15;
+            const newLoopState = !store.player.loop;
+            store.player.audio.loop = newLoopState;
+            setStore((s) => {
+              s.player.loop = newLoopState;
+            });
           }}
-        ></button>
-        <Show when={store.queue.list.length}>
-          <PlayNextButton />
-        </Show>
+        />
       </div>
 
       <div class="bottomShelf">
         <select
           id="playSpeed"
+          aria-label={t("player_speed")}
           value={store.player.playbackRate.toFixed(2)}
           onChange={(e) => {
             const ref = e.target;
@@ -126,34 +140,29 @@ export default function (_: {
           <option value="4.00">4.00x</option>
         </select>
 
-        <Show when={store.player.isMusic}>
-          <i
-            aria-label={t("player_lyrics")}
-            class={[
-              "ri-music-2-line",
-              {
-                on: _.showLyrics(),
-              },
-            ]}
-            onClick={() => _.setShowLyrics(!_.showLyrics())}
-          ></i>
-        </Show>
-
-        <LikeButton />
-
-        <i
-          aria-label={t("player_loop")}
-          class={["ri-repeat-fill", { on: store.player.loop }]}
+        <button
+          aria-label={t("player_seek_backward")}
+          class="ri-replay-15-line"
+          id="seekBwdButton"
           onClick={() => {
-            const newLoopState = !store.player.loop;
-            store.player.audio.loop = newLoopState;
-            setStore((s) => {
-              s.player.loop = newLoopState;
-            });
+            store.player.audio.currentTime -= 15;
           }}
-        ></i>
+        />
+        <Show when={store.player.isMusic}>
+          <button
+            type="button"
+            class="lyrics-toggle"
+            aria-label={t("player_lyrics")}
+            aria-pressed={_.showLyrics() ? "true" : "false"}
+            onClick={() => _.setShowLyrics(!_.showLyrics())}
+          >
+            <span>{t("player_lyrics")}</span>
+            <i class="ri-arrow-right-s-line" aria-hidden="true" />
+            <i class="ri-music-2-line" aria-hidden="true" />
+          </button>
+        </Show>
         <Show when={!store.player.isMusic}>
-          <i
+          <button
             aria-label={t("actions_menu_watch_video")}
             class="ri-video-line"
             onClick={() =>
@@ -161,11 +170,16 @@ export default function (_: {
                 s.player.isWatching = true;
               })
             }
-          ></i>
+          />
 
-          <i
+          <button
+            aria-pressed={store.player.saveProgress ? "true" : "false"}
             aria-label={t("player_save_progress")}
-            class={`ri-signpost-${store.player.saveProgress ? "fill" : "line"}`}
+            class={
+              store.player.saveProgress
+                ? "ri-signpost-fill"
+                : "ri-signpost-line"
+            }
             onClick={() => {
               const id = store.player.stream.id;
               if (store.player.saveProgress) {
@@ -186,11 +200,20 @@ export default function (_: {
                 updateParam("t", store.player.currentTime.toString());
               }
             }}
-          ></i>
+          />
         </Show>
 
+        <button
+          aria-label={t("player_seek_forward")}
+          class="ri-forward-15-line"
+          id="seekFwdButton"
+          onClick={() => {
+            store.player.audio.currentTime += 15;
+          }}
+        />
         <select
           id="volumeChanger"
+          aria-label={t("player_volume")}
           value={store.player.volume}
           onChange={(e) => {
             setVolume(parseFloat(e.target.value));

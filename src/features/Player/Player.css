@@ -1,257 +1,332 @@
 @import "./slider.css";
 
 #playerSection {
+  --player-wash: radial-gradient(
+    ellipse 98% 63% at 50% 7%,
+    light-dark(#edc2cd, #885f6b) 0%,
+    light-dark(#f9dee6, #513d44) 46%,
+    var(--bg) 100%
+  );
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
   position: relative;
+  isolation: isolate;
   overflow-y: auto;
+  background: var(--player-wash);
+  padding-inline: clamp(0.85rem, 5.6%, 2rem);
+  padding-bottom: max(3.7dvh, env(safe-area-inset-bottom));
 
-  & * {
-    z-index: 2;
-  }
-
-  & div.bg-pane {
-    z-index: 1;
+  .bg-image,
+  .bg-pane {
     position: absolute;
-    width: 100%;
-    height: 100%;
-    top: 0;
-    left: 0;
+    inset: 0;
+    pointer-events: none;
+    z-index: -1;
   }
-
-  /* Frost: the pane blurs the artwork and veils it with the bg tint. */
-  &.bg-frost div.bg-pane,
-  &.bg-frost-motion div.bg-pane {
-    background-color: hsl(from var(--onBg) h s l / 0.8);
-    backdrop-filter: blur(var(--size-px-1));
-  }
-
-  /* Blur: the pane softens the artwork with a gradient that becomes more opaque toward the bottom. */
-  &.bg-blur div.bg-pane,
-  &.bg-blur-motion div.bg-pane {
-    background: linear-gradient(to bottom, transparent 60%, var(--trueBg) 80%);
-    backdrop-filter: blur(var(--size-px-2));
-  }
-
-  & div.bg-image {
-    position: absolute;
-    width: 100%;
-    height: 100%;
-    top: 0;
-    left: 0;
+  .bg-image {
     background-image: var(--player-bg);
     background-repeat: no-repeat;
     background-size: var(--player-bs, auto 100%);
     background-position: var(--player-bp);
-    z-index: 0;
+    filter: grayscale(1);
+    opacity: 0.4;
   }
-
-  /* Only the motion backgrounds drive --player-bp, so only they smooth it. */
-  &.bg-frost-motion div.bg-image,
-  &.bg-blur-motion div.bg-image {
+  .bg-pane {
+    background: linear-gradient(transparent, var(--bg) 66%);
+    backdrop-filter: blur(var(--size-px-2));
+  }
+  &.bg-frost .bg-pane,
+  &.bg-frost-motion .bg-pane {
+    background: linear-gradient(
+      color-mix(in srgb, var(--bg) 40%, transparent),
+      var(--bg) 72%
+    );
+    backdrop-filter: blur(var(--size-px-1));
+  }
+  &.bg-frost-motion .bg-image,
+  &.bg-blur-motion .bg-image {
     transition: background-position 0.3s ease;
   }
-
-  > header {
-    z-index: 3;
-
-    .ri-more-2-fill {
-      margin: auto 0;
-      opacity: 1;
-    }
+  &.bg-blur .cover-stage img,
+  &.bg-blur-motion .cover-stage img {
+    max-height: 80cqh;
   }
-
-  & i.on {
-    background-color: var(--text2);
-    color: var(--onBg2);
-    opacity: 1;
-  }
-}
-
-#playerSection article {
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  flex: 1;
-  min-height: 0;
-  width: 100%;
-  margin: 0;
-
   button {
-    background: none;
-  }
-
-  i,
-  button,
-  label {
-    font-size: var(--font-size-4);
-  }
-
-  img {
-    margin: 0 auto;
+    padding: 0;
     border-radius: var(--roundness);
-    box-shadow: var(--shadow-2);
-    width: auto;
-    max-width: 100%;
-    min-height: 0;
-    max-height: 100%;
-    flex: 0 1 auto;
-    object-fit: contain;
-  }
-
-  @media (orientation: landscape) {
-    .lyrics {
-      text-align: center;
+    &:disabled {
+      opacity: 0.35;
+      cursor: default;
+    }
+    &[aria-pressed="true"] {
+      color: var(--accent);
+    }
+    &:hover:enabled {
+      background-color: rgb(from var(--text) r g b / 0.08);
     }
   }
-
-  &:has(> div.watcher) {
-    margin: auto;
-    justify-content: center;
-  }
-}
-
-.mediaDetails {
-  margin: var(--size-3) 0;
-
-  a {
-    display: block;
-    font-size: var(--size-4);
-    font-weight: var(--font-weight-6);
-    color: inherit;
-    text-decoration-color: inherit;
-    cursor: pointer;
-  }
-
-  p {
-    display: inline;
-    font-size: var(--size-3);
-
-    &.clickable {
-      cursor: pointer;
-
-      &:hover {
-        text-decoration: underline;
+  .topShelf {
+    flex-shrink: 0;
+    padding-block: max(2.5dvh, env(safe-area-inset-top)) 1.6dvh;
+    margin-inline: auto;
+    max-width: 36rem;
+    button {
+      display: grid;
+      place-content: center;
+      width: 44px;
+      height: 44px;
+      font-size: 1.4rem;
+      background-color: rgb(from var(--bg) r g b / 0.16);
+    }
+    .ri-more-2-fill {
+      margin: 0;
+      transform: rotate(90deg);
+      font-weight: 400;
+    }
+    p {
+      flex: 1;
+      min-width: 0;
+      text-align: center;
+      font-size: 1.05rem;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      opacity: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    @media (orientation: portrait) {
+      .player-compact-toggle {
+        display: none;
+      }
+    }
+    @media (orientation: landscape) {
+      .player-back {
+        display: none;
       }
     }
   }
-
-  @media (orientation: landscape) {
-    text-align: center;
+  &:has(.lyrics, .watcher) .topShelf .player-compact-toggle {
+    display: none;
   }
-}
-
-.slider {
-  input {
+  &:has(.lyrics) .topShelf .player-back {
+    display: grid;
+  }
+  article {
+    display: flex;
+    flex-direction: column;
+    container-type: inline-size;
+    flex: 1;
+    justify-content: safe center;
+    gap: clamp(0.75rem, 3.7dvh, 2.5rem);
+    min-height: 0;
     width: 100%;
-    color: var(--text2);
+    margin: 0;
+    &:has(> .lyrics) {
+      gap: 1rem;
+    }
+    > :not(.cover-stage, .lyrics) {
+      flex-shrink: 0;
+    }
+  }
+  .cover-stage {
+    display: grid;
+    place-items: center;
+    flex: 1;
+    min-height: 5rem;
+    container-type: size;
+    img {
+      width: min(100%, 165cqh, 36rem);
+      max-height: 100cqh;
+      object-fit: contain;
+      border-radius: 1rem;
+      box-shadow: 0 12px 30px rgb(0 0 0 / 0.25);
+      &.is-music {
+        width: auto;
+        height: min(100cqh, 78cqw, 27rem);
+        aspect-ratio: 1;
+        border-radius: 10%;
+        object-fit: cover;
+      }
+    }
+  }
+  .mediaDetails {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    max-width: 32rem;
+    margin-inline: auto;
+    gap: 0.75rem;
+
+    .track-info {
+      flex: 1;
+      min-width: 0;
+    }
+    #title {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      overflow-wrap: anywhere;
+      font-size: clamp(1.12rem, 4.7vw, 1.35rem);
+      line-height: 1.28;
+      letter-spacing: -0.02em;
+      font-weight: 600;
+      text-align: start;
+      border-radius: 0;
+    }
+    #author {
+      margin-top: 0.4rem;
+      font-size: 0.73rem;
+      text-transform: uppercase;
+      font-weight: 600;
+      letter-spacing: 0.11em;
+      color: var(--muted);
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      &.clickable {
+        cursor: pointer;
+      }
+      &.clickable:hover {
+        text-decoration: underline;
+      }
+    }
+    > button {
+      font-size: 1.7rem;
+      width: 44px;
+      height: 44px;
+    }
   }
 
-  margin-bottom: var(--size-2);
-
-  div {
+  .mainShelf,
+  .bottomShelf {
+    width: 100%;
+    max-width: 30rem;
+    margin-inline: auto;
     display: flex;
     justify-content: space-between;
-
-    p {
-      font-size: var(--font-size-0);
-      letter-spacing: var(--font-letterspacing-2);
-      font-weight: var(--font-weight-7);
-      opacity: 0.8;
-    }
-
-    #fullDuration {
-      text-align: right;
-    }
-  }
-}
-
-.topShelf {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  flex-shrink: 0;
-
-  > p {
-    overflow: clip;
-    text-overflow: ellipsis;
-    white-space: normal;
-  }
-
-  .topShelf-actions {
-    display: flex;
     align-items: center;
-    gap: var(--size-1);
-    flex-shrink: 0;
-  }
-
-  .player-compact-toggle {
-    @media (orientation: portrait) {
-      display: none;
+    button,
+    select {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 44px;
+      min-width: 44px;
+      line-height: 1;
     }
   }
-
-  .right-group {
-    margin-right: 0;
-    margin-top: 0;
-    display: flex;
-    align-items: center;
-    gap: var(--size-2);
+  .mainShelf {
+    button {
+      font-size: 1.8rem;
+    }
+    .ri-shuffle-line,
+    .ri-repeat-fill {
+      font-size: 1.3rem;
+    }
+    #playButton {
+      font-size: clamp(4.25rem, 9.5dvh, 5.75rem);
+      height: 1em;
+      width: 1em;
+      border-radius: 50%;
+      &:hover {
+        background: transparent;
+        color: var(--accent);
+      }
+      &.loading-spinner {
+        margin: 0;
+        font-size: 3.6rem;
+      }
+    }
   }
-}
-
-.mainShelf {
-  display: flex;
-  justify-content: space-between;
-
-  :first-child {
-    animation: var(--animation-slide-in-down) forwards;
+  .bottomShelf {
+    color: var(--muted);
+    flex-wrap: wrap;
+    button {
+      font-size: 1.2rem;
+    }
+    select {
+      color: inherit;
+      width: 3.1rem;
+      padding: 0;
+      text-align: center;
+      text-align-last: center;
+      font-size: 0.8rem;
+      font-weight: 500;
+    }
+    .lyrics-toggle {
+      gap: 0.25rem;
+      padding-inline: 0.9rem 0.6rem;
+      border-radius: 2rem;
+      background: var(--onBg2);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 600;
+      span {
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
+      }
+      .ri-music-2-line {
+        display: none;
+      }
+      .ri-arrow-right-s-line {
+        transform: rotate(90deg);
+        font-size: 1.15rem;
+      }
+      &[aria-pressed="true"] {
+        color: var(--accent);
+        .ri-arrow-right-s-line {
+          transform: rotate(-90deg);
+        }
+      }
+    }
   }
-
-  :last-child {
-    animation: var(--animation-slide-in-up) forwards;
+  @container (width < 18rem) {
+    .bottomShelf {
+      flex-wrap: nowrap;
+      .lyrics-toggle {
+        padding: 0;
+        border-radius: 50%;
+        span,
+        .ri-arrow-right-s-line {
+          display: none;
+        }
+        .ri-music-2-line {
+          display: block;
+          font-size: 1.2rem;
+        }
+      }
+    }
   }
-
-  button {
-    opacity: 0.9;
-    font-size: var(--font-size-4) !important;
-    font-weight: var(--font-weight-1) !important;
+  @container (width < 17rem) {
+    .bottomShelf button,
+    .mainShelf button {
+      min-width: 2.15rem;
+    }
+    .bottomShelf select {
+      width: 2.8rem;
+    }
+    .mainShelf #playButton {
+      font-size: 3.85rem;
+    }
   }
-
-  #playButton {
-    transform: scale(1.5);
-  }
-}
-
-.bottomShelf {
-  display: flex;
-  justify-content: space-between;
-  margin: var(--size-5) 0;
-
-  i {
-    font-size: var(--font-size-2) !important;
-    padding: 0 var(--size-2);
-    border-radius: var(--roundness);
-    opacity: 0.7;
-    font-weight: var(--font-weight-6);
-  }
-
-  select {
-    background: none;
-    width: calc(var(--size-8) + var(--size-2));
-    padding: 0;
-    margin: 0;
-    appearance: none;
-    opacity: 0.5;
-    font-size: var(--font-size-0);
-    letter-spacing: var(--font-letterspacing-2);
-    font-weight: var(--font-weight-6);
-  }
-
-  #volumeChanger {
-    text-align: right;
+  @media (max-height: 630px) {
+    article {
+      gap: 0.5rem;
+    }
+    .topShelf {
+      padding-block: 0.3rem;
+    }
+    .mainShelf #playButton {
+      font-size: 3.4rem;
+    }
+    .cover-stage {
+      min-height: 0;
+    }
+    padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
   }
 }
 

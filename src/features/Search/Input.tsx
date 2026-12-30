@@ -3,6 +3,7 @@ import {
   store,
   setStore,
   clearSuggestions,
+  clearSearch,
   getSearchResults,
   getSearchSuggestions,
   t,
@@ -31,13 +32,18 @@ export default function () {
       superInput.value = store.search.query;
     }
     void getSearchResults();
+    return () => clearTimeout(blurTimeout);
   });
 
   function textToSearch(text: string) {
     const trimmed = text.trim();
-    if (!trimmed) return;
+    if (!trimmed) {
+      superInput.focus();
+      return;
+    }
     superInput.value = trimmed;
     superInput.blur();
+    store.nav.search.ref?.scrollTo({ top: 0, behavior: "instant" });
     clearSuggestions();
     setStore((s) => {
       s.search.page = 1;
@@ -48,10 +54,44 @@ export default function () {
     void getSearchResults(true, trimmed);
   }
 
+  function reset() {
+    superInput.value = "";
+    clearSearch();
+    superInput.focus();
+  }
+
   return (
-    <>
+    <form
+      class="superInputContainer"
+      role="search"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const { data, index } = store.search.suggestions;
+        textToSearch(data[index] || superInput.value);
+      }}
+    >
+      <button
+        type="submit"
+        class="ri-search-2-line search-glyph"
+        aria-label={t("home_search")}
+      />
       <input
         placeholder={t("search_placeholder")}
+        aria-label={t("search_placeholder")}
+        enterkeyhint="search"
+        role="combobox"
+        aria-autocomplete="list"
+        aria-controls="audio-suggestions"
+        aria-expanded={
+          store.config.searchSuggestions && store.search.suggestions.data.length
+            ? "true"
+            : "false"
+        }
+        aria-activedescendant={
+          store.search.suggestions.index >= 0
+            ? "suggestion-" + store.search.suggestions.index
+            : undefined
+        }
         type="search"
         ref={superInput}
         class="superInput"
@@ -79,7 +119,7 @@ export default function () {
             return;
           }
 
-          if (id !== store.player.stream.id) {
+          if (id && id !== store.player.stream.id) {
             player(id);
             return;
           }
@@ -92,7 +132,8 @@ export default function () {
         }}
         onFocus={() => {
           clearTimeout(blurTimeout);
-          if (superInput.value.trim()) return;
+          if (superInput.value.trim() || !store.config.searchSuggestions)
+            return;
           setStore((s) => {
             s.search.suggestions.data = [...s.drawer.recentSearches].reverse();
           });
@@ -101,7 +142,9 @@ export default function () {
           const { value } = e.target;
 
           if (!value) {
-            clearSuggestions();
+            if (store.search.query) clearSearch();
+            else clearSuggestions();
+            if (!store.config.searchSuggestions) return;
             setStore((s) => {
               s.search.suggestions.data = [
                 ...s.drawer.recentSearches,
@@ -115,12 +158,12 @@ export default function () {
         onKeyDown={(e) => {
           const { data, index } = store.search.suggestions;
 
-          if (e.key === "Enter") {
+          if (e.key === "Escape") {
             e.preventDefault();
-            textToSearch(data[index] || superInput.value);
+            if (data.length) clearSuggestions();
+            else reset();
             return;
           }
-
           if (e.key === "ArrowUp" && data.length > 0) {
             e.preventDefault();
             const next = index <= -1 ? data.length - 1 : index - 1;
@@ -149,16 +192,33 @@ export default function () {
           }
         }}
       />
+      <button
+        type="button"
+        class="clear-search ri-close-line"
+        aria-label={t("nd_clear_filters")}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={reset}
+      />
       <Show
         when={
           store.config.searchSuggestions &&
           store.search.suggestions.data.length > 0
         }
       >
-        <ul class="suggestions">
+        <ul
+          id="audio-suggestions"
+          class="suggestions"
+          role="listbox"
+          aria-label={t("home_search")}
+        >
           <For each={store.search.suggestions.data}>
             {(item, index) => (
               <li
+                role="option"
+                id={"suggestion-" + index()}
+                aria-selected={
+                  index() === store.search.suggestions.index ? "true" : "false"
+                }
                 class={{
                   hover: index() === store.search.suggestions.index,
                 }}
@@ -173,6 +233,6 @@ export default function () {
           </For>
         </ul>
       </Show>
-    </>
+    </form>
   );
 }

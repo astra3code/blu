@@ -13,7 +13,7 @@ export function handleNavClick(
   feature: "queue" | "search" | "library" | "navidrome" | "list",
 ) {
   if (store.nav.active === feature) {
-    store.nav[feature].ref?.scrollIntoView({ behavior: "smooth" });
+    store.nav[feature].ref?.scrollTo({ top: 0, behavior: "smooth" });
   } else if (feature === "list") {
     if (store.drawer.lastList) {
       const { id, type, shared } = store.drawer.lastList;
@@ -59,40 +59,49 @@ export default function HeaderNav(props: HeaderNavProps) {
           </button>
         </Show>
 
-        <span
+        <button
+          type="button"
           class={["header-nav-item", { active: store.nav.active === "queue" }]}
+          aria-current={store.nav.active === "queue" ? "page" : undefined}
           onClick={() => handleNavClick("queue")}
         >
           {t("nav_queue")}
-        </span>
-        <span
+        </button>
+        <button
+          type="button"
           class={["header-nav-item", { active: store.nav.active === "search" }]}
+          aria-current={store.nav.active === "search" ? "page" : undefined}
           onClick={() => handleNavClick("search")}
         >
           {t("nav_search")}
-        </span>
-        <span
+        </button>
+        <button
+          type="button"
           class={[
             "header-nav-item",
             { active: store.nav.active === "library" },
           ]}
+          aria-current={store.nav.active === "library" ? "page" : undefined}
           onClick={() => handleNavClick("library")}
         >
           {t("nav_library")}
-        </span>
+        </button>
         <Show when={store.config.navidrome}>
-          <span
+          <button
+            type="button"
             class={[
               "header-nav-item",
               { active: store.nav.active === "navidrome" },
             ]}
+            aria-current={store.nav.active === "navidrome" ? "page" : undefined}
             onClick={() => handleNavClick("navidrome")}
           >
             {t("nav_navidrome")}
-          </span>
+          </button>
         </Show>
         <Show when={store.nav.active === "list"}>
-          <span
+          <button
+            type="button"
             class={[
               "header-nav-item header-nav-list",
               { active: store.nav.active === "list" },
@@ -105,7 +114,7 @@ export default function HeaderNav(props: HeaderNavProps) {
             title={listDisplayName()}
           >
             {listDisplayName()}
-          </span>
+          </button>
         </Show>
 
         <Show when={props.extra}>

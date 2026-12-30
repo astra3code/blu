@@ -3,7 +3,7 @@ import { store, t } from "@stores";
 export default function () {
   const icons = {
     playing: "ri-pause-circle-fill",
-    none: "ri-stop-circle-fill",
+    none: "ri-play-circle-fill",
     paused: "ri-play-circle-fill",
     loading: "ri-loader-3-line loading-spinner",
   };
@@ -17,7 +17,11 @@ export default function () {
         if (stream.id && playbackState === "playing") audio.pause();
         else audio.play();
       }}
-      aria-label={t("player_play_button")}
-    ></button>
+      aria-label={t(
+        store.player.playbackState === "playing"
+          ? "player_pause"
+          : "player_play_button",
+      )}
+    />
   );
 }

@@ -42,6 +42,16 @@ section > header {
     }
   }
 
+  .right-group .ri-settings-line {
+    padding: 0;
+    width: 44px;
+    height: 44px;
+    font-size: var(--font-size-3);
+    color: var(--muted);
+    &:hover {
+      color: var(--accent);
+    }
+  }
   .right-group {
     margin-left: auto;
     margin-right: calc(var(--size-7) + var(--size-1));
@@ -211,7 +221,7 @@ section > header {
     left: 0;
     right: 0;
     height: 2px;
-    background-color: var(--scheme);
+    background-color: var(--accent);
     border-radius: var(--size-1);
   }
 }
@@ -260,43 +270,55 @@ section > header {
 
 /* --- App NavBar --- */
 nav.app-navbar {
+  position: relative;
+  &:not(.miniplayer + nav)::before {
+    content: "";
+    position: absolute;
+    inset: -2rem 0 100%;
+    pointer-events: none;
+    background: linear-gradient(transparent, var(--bg));
+  }
   display: flex;
-  justify-content: space-around;
-  align-items: center;
-  background-color: rgb(from var(--onBg) r g b / 0.4);
-  backdrop-filter: blur(var(--size-px-3));
-  box-shadow: none;
-  border: none;
-  z-index: 15;
-  padding: var(--size-1) 0;
-  transition: background-color 0.4s ease;
+  flex: none;
+  align-items: stretch;
+  background: var(--trueBg);
+  padding: 0 var(--size-2) max(var(--size-1), env(safe-area-inset-bottom, 0px));
 
-  i {
-    position: relative;
-    font-size: var(--font-size-3);
-    padding: var(--size-1) var(--size-4);
-    border-radius: var(--roundness);
-    cursor: pointer;
-    opacity: 0.6;
-    transition: opacity 0.2s ease;
-
+  button {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 2px;
+    min-height: 3.75rem;
+    font-size: var(--font-size-0);
+    font-weight: 600;
+    color: var(--muted);
+    padding: var(--size-1) 0;
     &:hover {
-      opacity: 0.85;
+      color: var(--text);
     }
-
-    &.on {
-      opacity: 1;
+    &[aria-current="page"] {
+      color: var(--text);
+      i,
+      svg {
+        color: var(--accent);
+      }
     }
+  }
+  i {
+    font-size: 1.45rem;
+    line-height: 1;
+  }
+  span {
+    overflow-wrap: anywhere;
   }
 }
 
 /* --- Main content area & Dual-Panel Shell --- */
 main {
-  color: color-mix(
-    in srgb,
-    oklch(from var(--source) 50% calc(c * var(--chroma)) h),
-    var(--text) 80%
-  );
+  color: var(--text);
   display: flex;
   height: 100dvh;
   width: 100vw;
@@ -435,20 +457,15 @@ main {
       cursor: pointer;
 
       > header.topShelf {
-        flex-direction: column;
-        align-items: center;
-        padding: 0;
-
-        > p,
-        .player-compact-toggle {
-          display: none;
-        }
-
-        .topShelf-actions {
-          display: contents;
+        display: none;
+      }
+      .cover-stage {
+        display: contents;
+        img.is-music {
+          width: 48px;
+          height: 48px;
         }
       }
-
       article {
         justify-content: flex-start;
         align-items: center;
@@ -480,11 +497,13 @@ main {
         align-items: center;
         justify-content: center;
         gap: var(--size-1);
+        flex-wrap: nowrap;
+        flex-shrink: 0;
         margin: 0;
         width: 100%;
 
         button,
-        i {
+        > i {
           display: flex;
           align-items: center;
           justify-content: center;
@@ -498,7 +517,7 @@ main {
         }
 
         #playButton {
-          transform: scale(1.25);
+          font-size: 2.6rem !important;
         }
 
         select {
@@ -594,75 +613,22 @@ main {
     display: flex;
   }
 
-  /* Hide list nav button in portrait mode */
-  .app-navbar .nav-list-btn {
-    display: none !important;
-  }
-
-  /* Hide navbar when list or settings is opened */
-  body:has(#listSection) .app-navbar,
-  main:has(#listSection) .app-navbar,
-  body:has(.settingsSection) .app-navbar,
-  main:has(.settingsSection) .app-navbar {
-    display: none !important;
-  }
-
-  body:has(#listSection) .miniplayer,
-  main:has(#listSection) .miniplayer,
-  body:has(.settingsSection) .miniplayer,
-  main:has(.settingsSection) .miniplayer {
-    bottom: calc(var(--size-2) + env(safe-area-inset-bottom, 0px)) !important;
-  }
-
-  /* Centred pill-like navigation bar in portrait mode (floating over content) */
-  nav.app-navbar {
-    position: absolute;
-    left: 50%;
-    bottom: calc(var(--size-2) + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%);
-    justify-content: center;
-    width: fit-content;
-    border-radius: var(--radius-round);
-    background-color: rgb(from var(--onBg) r g b / 0.65);
-    backdrop-filter: blur(var(--size-px-4));
-    border: var(--border);
-    box-shadow: var(--shadow-2);
-    transition: background-color 0.4s ease;
-  }
-
-  nav.app-navbar i {
-    font-size: var(--font-size-3);
-  }
-
+  /* Reserve the bars' actual heights, including the inset and wrapped labels. */
   .right-panel {
     position: relative;
   }
 
-  /* Position miniplayer above floating navbar in portrait */
   .right-panel .miniplayer {
-    position: absolute;
-    left: var(--gap);
-    right: var(--gap);
-    width: calc(100vw - var(--gap) * 2);
-    bottom: calc(var(--size-2) + env(safe-area-inset-bottom, 0px));
-    margin: 0;
-    border-radius: var(--roundness);
+    width: auto;
+    margin: var(--size-1) var(--gap)
+      max(var(--size-2), env(safe-area-inset-bottom, 0px));
+    border-radius: calc(var(--roundness) + var(--size-1));
     padding: var(--size-2);
-    background: linear-gradient(
-      rgb(from var(--onBg) r g b / 0.65),
-      var(--trueBg)
-    );
-    backdrop-filter: blur(var(--size-px-4));
+    background: var(--onBg);
     border: var(--border);
-    box-shadow: var(--shadow-2);
-    box-sizing: border-box;
-  }
-
-  .right-panel:has(nav.app-navbar:not([style*="display: none"])) .miniplayer {
-    bottom: calc(
-      var(--size-2) + env(safe-area-inset-bottom, 0px) + var(--size-9) +
-        var(--size-2)
-    );
+    &:has(+ nav.app-navbar) {
+      margin-bottom: var(--size-2);
+    }
   }
 
   .left-panel,

@@ -121,6 +121,38 @@ describe("getSearchResults (Invidious)", () => {
     });
   });
 
+  test("a successful empty response is distinct from failed requests", async () => {
+    globalThis.fetch = (async () =>
+      Response.json([])) as unknown as typeof fetch;
+    expect(await fetchInvidiousSearch("absent", "all")).toEqual([]);
+
+    globalThis.fetch = (async () =>
+      new Response("offline", { status: 503 })) as unknown as typeof fetch;
+    await expect(fetchInvidiousSearch("offline", "all")).rejects.toThrow("503");
+  });
+
+  test("an empty instance does not hide a later match", async () => {
+    let calls = 0;
+    globalThis.fetch = (async () =>
+      Response.json(
+        ++calls === 1
+          ? []
+          : [
+              {
+                type: "video",
+                videoId: "abc12345678",
+                title: "A match",
+                lengthSeconds: 180,
+                author: "Tester",
+                authorId: "UC1",
+              },
+            ],
+      )) as unknown as typeof fetch;
+    const results = await fetchInvidiousSearch("match", "all");
+    expect(results.map((i) => i.id)).toEqual(["abc12345678"]);
+    expect(calls).toBe(2);
+  });
+
   test("fetchInvidiousSearch fails over and remembers working instance", async () => {
     const calls: string[] = [];
     let failedOrigin: string | null = null;

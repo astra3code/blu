@@ -30,7 +30,7 @@ import {
   getLibraryAlbums,
 } from "@modules/library";
 import { player } from "@modules/playback";
-import { applyPanelRatio, cssVar, themer } from "@modules/theme";
+import { applyPanelRatio, cssVar } from "@modules/theme";
 import { checkSponsorBlock, clearSponsorSegments } from "@modules/sponsorBlock";
 
 export const params = new URL(
@@ -152,6 +152,7 @@ const createPlayerInitialState = (initialConfig: AppConfig): PlayerState => ({
 
 const createSearchInitialState = () => ({
   query: "",
+  failed: false,
   results: [] as (YTItem | YTListItem)[],
   isLoading: false,
   page: 1,
@@ -286,8 +287,12 @@ export async function updateLang() {
 
   const json = await import(`./locales/${store.locale}.json`);
 
+  const translations =
+    store.locale === "en"
+      ? json.default
+      : { ...(await import("./locales/en.json")).default, ...json.default };
   setStore((s) => {
-    s.translations = json.default;
+    s.translations = translations;
   });
   return true;
 }
@@ -464,6 +469,12 @@ export function updateParam(param: Params, value?: string, push = false) {
       history.replaceState(history.state || {}, "", nextUrl);
     }
   }
+}
+
+export function shuffleQueue() {
+  setStore((s) => {
+    s.queue.list = shuffle(s.queue.list);
+  });
 }
 
 export function playNext() {
@@ -664,9 +675,6 @@ createRoot(() => {
       });
     clearTimeout(historyTimeoutId);
   };
-  if (typeof audio.addEventListener === "function") {
-    audio.addEventListener("loadeddata", () => themer());
-  }
 
   let isPlayable = false;
   const playableCheckerID = setInterval(() => {
@@ -702,12 +710,6 @@ createRoot(() => {
 
   let lastNdTick = -1;
   audio.ontimeupdate = () => {
-    if (
-      typeof document !== "undefined" &&
-      document.activeElement?.matches('input[type="range"]')
-    )
-      return;
-
     const { lrcSync, fullDuration, isMusic } = store.player;
 
     // Lyrics
@@ -956,7 +958,7 @@ export function clearSuggestions() {
 export function getSearchSuggestions(text: string) {
   cancelPendingSuggestions();
 
-  if (text.length < 3) {
+  if (!store.config.searchSuggestions || text.length < 3) {
     setStore((s) => {
       s.search.suggestions.data = [];
     });
@@ -984,7 +986,11 @@ export function getSearchSuggestions(text: string) {
       .then((data) => {
         // A resolved-but-aborted response can still land here, so confirm this
         // is still the active request before repopulating the dropdown.
-        if (store.search.suggestions.controller !== newController) return;
+        if (
+          newController.signal.aborted ||
+          store.search.suggestions.controller !== newController
+        )
+          return;
         setStore((s) => {
           s.search.suggestions.data = data;
         });
@@ -1000,6 +1006,23 @@ export function getSearchSuggestions(text: string) {
 }
 
 let searchAbortController: AbortController | null = null;
+
+export function clearSearch() {
+  searchAbortController?.abort();
+  searchAbortController = null;
+  store.search.observer.disconnect();
+  clearSuggestions();
+  setStore((s) => {
+    s.search.query = "";
+    s.search.results = [];
+    s.search.failed = false;
+    s.search.isLoading = false;
+    s.search.page = 1;
+  });
+  setConfig("searchFilter", "all");
+  updateParam("q");
+  updateParam("f");
+}
 
 export async function getSearchResults(
   force = false,
@@ -1019,6 +1042,7 @@ export async function getSearchResults(
 
   setStore((s) => {
     s.search.query = query;
+    s.search.failed = false;
     s.search.isLoading = true;
   });
   clearSuggestions();
@@ -1070,11 +1094,10 @@ export async function getSearchResults(
     setStore((s) => {
       s.search.results = Array.isArray(data) ? data : [];
     });
-  } catch (e) {
+  } catch {
     if (controller.signal.aborted) return;
-    const message = e instanceof Error ? e.message : "Search failed";
     setStore((s) => {
-      s.snackbar = message;
+      s.search.failed = true;
       s.search.results = [];
     });
   } finally {

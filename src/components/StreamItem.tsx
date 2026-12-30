@@ -7,7 +7,7 @@ import {
   stripTopic,
 } from "@utils";
 import { store, setStore } from "@stores";
-import { removeFromCollection, getCollectionItems } from "@modules/library";
+import { getCollectionItems } from "@modules/library";
 import { player } from "@modules/playback";
 import { getCachedThumbnailUrl } from "@modules/audioCache";
 
@@ -24,7 +24,7 @@ export default function (
       set: (id: string) => void;
       get: (id: string) => boolean;
     };
-    removeMode?: boolean;
+    resume?: boolean;
   },
 ) {
   const isAlbum =
@@ -66,12 +66,9 @@ export default function (
         setImage(src.replace(".webp", ".jpg").replace("vi_webp", "vi"));
         return;
       }
-      // Only local collections can own library entries. Other contexts (e.g.
-      // search queries, channels, playlists, albums) use arbitrary ids that
-      // are not collection keys.
-      if (data.context?.src === "collection") {
-        removeFromCollection(data.context.id, [data.id]);
-      }
+      // Artwork availability is not a reliable signal that audio was deleted.
+      setImage("/logo/x192.png");
+      parent.classList.remove("ravel");
       return;
     }
 
@@ -79,6 +76,10 @@ export default function (
   }
 
   function handleThumbnailError() {
+    if (getImage() === "/logo/x192.png") {
+      parent.classList.remove("ravel");
+      return;
+    }
     if (isNavidrome) {
       setImage("/logo/x192.png");
       parent.classList.remove("ravel");
@@ -125,26 +126,12 @@ export default function (
         {
           ravel: store.config.loadImage && !isAlbum,
           marked: data.mark?.get(data.id),
-          delete: data.removeMode,
         },
       ]}
       href={hostResolver("/watch?v=" + data.id)}
       ref={parent}
       onClick={(e) => {
         e.preventDefault();
-
-        if (data.removeMode) {
-          setStore((s) => {
-            const index = s.queue.list.findIndex(
-              (item) =>
-                item.id === data.id &&
-                item.context?.id === data.context?.id &&
-                item.context?.src === data.context?.src,
-            );
-            if (index !== -1) s.queue.list.splice(index, 1);
-          });
-          return;
-        }
 
         if (data.mark?.mode()) {
           data.mark.set(data.id);
@@ -258,6 +245,7 @@ export default function (
           fallback={data.duration}
         >
           <img
+            alt=""
             crossorigin="anonymous"
             onError={handleThumbnailError}
             onLoad={handleThumbnailLoad}
@@ -280,7 +268,10 @@ export default function (
       <Show when={data.draggable}>
         <i aria-label="Drag" class="ri-draggable"></i>
       </Show>
-      <Show when={!data.draggable && !data.inQueue}>
+      <Show when={data.resume}>
+        <i class="ri-play-circle-fill" aria-hidden="true" />
+      </Show>
+      <Show when={!data.draggable && !data.inQueue && !data.resume}>
         <i aria-label="More" class="ri-more-2-fill"></i>
       </Show>
     </a>
