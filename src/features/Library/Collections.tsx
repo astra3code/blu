@@ -67,17 +67,17 @@ export default function (props: {
     if (showCached()) keys.push(CACHED_COLLECTION);
     if (showDiscovery()) keys.push(DISCOVERY_COLLECTION);
     return keys.map((id) => {
-      const tracks = id in RESERVED_COLLECTIONS ? [] : getCollection(id);
-      const first =
-        store.config.loadImage && tracks.length
-          ? getTrack(tracks[0])
-          : undefined;
+      const tracks = id === DISCOVERY_COLLECTION ? [] : getCollection(id);
+      const art = store.config.loadImage
+        ? tracks.slice(0, 4).flatMap((key) => {
+            const track = getTrack(key);
+            if (!track || track.id.startsWith("nd:")) return [];
+            return [generateImageUrl(track.img || track.id, "mq", true)];
+          })
+        : [];
       return {
         id,
-        cover:
-          first && !first.id.startsWith("nd:")
-            ? generateImageUrl(first.img || first.id, "mq", true)
-            : "",
+        art: art.length === 4 ? art : art.slice(0, 1),
         count:
           id === CACHED_COLLECTION
             ? getCachedTrackIdsSync().length
@@ -105,14 +105,21 @@ export default function (props: {
               fetchCollection(item.id);
             }}
           >
-            <Show when={item.cover}>
-              <img
-                class="playlist-cover"
-                loading="lazy"
-                alt=""
-                src={item.cover}
-                onError={(e) => (e.currentTarget.hidden = true)}
-              />
+            <Show when={item.art.length}>
+              <div class="cover-grid">
+                <For each={item.art}>
+                  {(src) => (
+                    <img
+                      alt=""
+                      src={src}
+                      loading="lazy"
+                      onError={(e) => {
+                        e.currentTarget.hidden = true;
+                      }}
+                    />
+                  )}
+                </For>
+              </div>
             </Show>
             <i
               aria-hidden="true"
@@ -122,7 +129,15 @@ export default function (props: {
             />
             <span>
               {item.id in RESERVED_COLLECTIONS
-                ? t(RESERVED_COLLECTIONS[item.id][1])
+                ? t(
+                    item.id === "favorites"
+                      ? "library_music_favorites"
+                      : item.id === "liked"
+                        ? "library_liked_audio"
+                        : item.id === CACHED_COLLECTION
+                          ? "home_offline"
+                          : RESERVED_COLLECTIONS[item.id][1],
+                  )
                 : item.id}
             </span>
             <strong>{item.count}</strong>

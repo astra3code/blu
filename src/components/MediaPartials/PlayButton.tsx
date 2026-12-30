@@ -1,7 +1,7 @@
 import { playOrRetry, playbackFailed } from "@modules/playback";
 import { store, t } from "@stores";
 
-export default function () {
+export default function (props: { compact?: boolean }) {
   const icons = {
     playing: "ri-pause-circle-fill",
     none: "ri-play-circle-fill",
@@ -15,7 +15,8 @@ export default function () {
         playbackFailed() ? "ri-refresh-line" : icons[store.player.playbackState]
       }
       title={playbackFailed() ? t("player_retry") : undefined}
-      id="playButton"
+      type="button"
+      id={props.compact ? undefined : "playButton"}
       onClick={() => {
         const { stream, playbackState, audio } = store.player;
         if (stream.id && playbackState === "playing") audio.pause();

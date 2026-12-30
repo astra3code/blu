@@ -18,10 +18,8 @@ import {
   isTopicAuthor,
 } from "@utils";
 import {
-  cacheTracks,
   clearOpusCache,
   deleteCachedOpus,
-  enforceCacheLimit,
   getCachedTrackIdsSync,
 } from "@modules/audioCache";
 import {
@@ -312,6 +310,7 @@ export function cacheTrackOnFinished(track: TrackItem) {
 async function syncAudioCache(ids: string[], music?: boolean) {
   if (store.config.cachingMode === "off") return;
 
+  const { cacheTracks, enforceCacheLimit } = await import("./offline");
   const evicted = ids.length
     ? await cacheTracks(ids, music)
     : await enforceCacheLimit();
@@ -385,11 +384,20 @@ export function addToCollection(name: string, data: TrackItem[]) {
     if (!deviceLocal) syncLibrary("add", id);
   }
 
-  saveCollection(name, collection);
+  if (!deviceLocal) saveCollection(name, collection);
+  if (name !== "history" && !deviceLocal) {
+    const added = data.map((item) => item?.id).filter(Boolean);
+    setStore((s) => {
+      s.drawer.recentSaves = [
+        ...new Set([...added, ...s.drawer.recentSaves]),
+      ].slice(0, 24);
+    });
+  }
   if (toSave.length > 0) void putTracks(toSave);
   metaUpdater(name);
 
-  if (deviceLocal) syncAudioCache(data.map((item) => item?.id).filter(Boolean));
+  if (deviceLocal)
+    void syncAudioCache(data.map((item) => item?.id).filter(Boolean));
 
   if (store.list.id === name) rehydrateStores();
 }
@@ -424,7 +432,12 @@ export function removeFromCollection(name: string, ids: string[]) {
   if (toDelete.length > 0) void deleteTracks(toDelete);
   metaUpdater(name);
 
-  if (deviceLocal) removed.forEach((id) => deleteCachedOpus(id));
+  if (deviceLocal)
+    void Promise.all(removed.map(deleteCachedOpus)).then(() =>
+      setStore((s) => {
+        s.libraryUpdated++;
+      }),
+    );
 
   if (store.list.id === name) rehydrateStores();
 }

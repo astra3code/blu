@@ -131,6 +131,10 @@ export default function (
       ref={parent}
     >
       <a
+        aria-keyshortcuts={
+          data.draggable ? "Alt+ArrowUp Alt+ArrowDown" : undefined
+        }
+        aria-description={data.draggable ? t("drag_item") : undefined}
         class="stream-link"
         href={hostResolver("/watch?v=" + data.id)}
         onClick={(e) => {
@@ -254,7 +258,7 @@ export default function (
         </div>
       </a>
       <Show when={data.draggable}>
-        <i aria-label="Drag" class="ri-draggable" />
+        <i aria-hidden="true" title={t("drag_item")} class="ri-draggable" />
       </Show>
       <Show when={data.resume}>
         <i class="ri-play-circle-fill" aria-hidden="true" />

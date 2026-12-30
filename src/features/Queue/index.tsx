@@ -9,6 +9,9 @@ import {
   shuffleQueue,
 } from "@stores";
 import List from "./List";
+import { generateImageUrl, playerTitle, stripTopic } from "@utils";
+import { PlayButton } from "@components/MediaPartials";
+import { focusSearchInput } from "@components/HeaderNav";
 import Dropdown from "./Dropdown";
 import HeaderNav from "@components/HeaderNav";
 
@@ -17,7 +20,8 @@ export default function () {
   const [removeMode, setRemoveMode] = createSignal(false);
 
   const [removed, setRemoved] = createSignal<{
-    item: TrackItem;
+    items: TrackItem[];
+    history?: TrackItem[];
     index: number;
   } | null>(null);
   let undoTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -25,10 +29,26 @@ export default function () {
   function remove(index: number) {
     const item = store.queue.list[index];
     if (!item) return;
-    setRemoved({ item: { ...item }, index });
+    remember({ items: [{ ...item }], index });
     setStore((s) => {
       s.queue.list.splice(index, 1);
     });
+  }
+  function clearQueue() {
+    if (!store.queue.list.length) return;
+    remember({
+      items: store.queue.list.map((item) => ({ ...item })),
+      index: 0,
+      history: store.queue.history.map((item) => ({ ...item })),
+    });
+    setStore((s) => {
+      s.queue.list = [];
+      s.queue.history = [];
+    });
+    setRemoveMode(false);
+  }
+  function remember(change: NonNullable<ReturnType<typeof removed>>) {
+    setRemoved(change);
     clearTimeout(undoTimeout);
     undoTimeout = setTimeout(() => setRemoved(null), 8000);
   }
@@ -39,9 +59,11 @@ export default function () {
     clearTimeout(undoTimeout);
     setStore((s) => {
       // Manual queues can contain several copies of the same audio.
-      s.queue.list.splice(last.index, 0, last.item);
+      s.queue.list.splice(last.index, 0, ...last.items);
+      if (last.history) s.queue.history.push(...last.history);
     });
     setRemoved(null);
+    setRemoveMode(false);
   }
 
   onSettled(() => {
@@ -62,21 +84,8 @@ export default function () {
         <HeaderNav
           title={
             <p onClick={scrollToTop} style={{ cursor: "pointer" }}>
-              {store.queue.list.length === 0
-                ? t("nav_queue")
-                : totalQueueDuration(store.queue.list)}
+              {t("nav_queue")}
             </p>
-          }
-          extra={
-            <Show when={store.queue.list.length > 0}>
-              <span
-                class="header-nav-badge queue-duration-badge"
-                onClick={scrollToTop}
-                style={{ cursor: "pointer" }}
-              >
-                {totalQueueDuration(store.queue.list)}
-              </span>
-            </Show>
           }
         />
         <div class="right-group">
@@ -99,12 +108,14 @@ export default function () {
           </Show>
         </div>
 
-        <Dropdown />
+        <Dropdown clear={clearQueue} />
         <Show when={removed()}>
           {(last) => (
             <div class="undo-removal" role="status">
               <span class="truncate">
-                {t("queue_removed", last().item.title)}
+                {last().history
+                  ? t("queue_cleared", String(last().items.length))
+                  : t("queue_removed", last().items[0].title)}
               </span>
               <button type="button" onClick={undo}>
                 {t("queue_undo")}
@@ -114,9 +125,52 @@ export default function () {
         </Show>
       </header>
 
+      <Show when={store.player.stream.id}>
+        <div class="queue-playing">
+          <Show
+            when={
+              store.config.loadImage &&
+              !store.player.stream.id.startsWith("nd:")
+            }
+          >
+            <img
+              alt=""
+              src={generateImageUrl(
+                store.player.stream.img || store.player.stream.id,
+                "mq",
+                true,
+              )}
+              onError={(e) => {
+                e.currentTarget.hidden = true;
+              }}
+            />
+          </Show>
+          <div>
+            <small>{t("player_now_playing")}</small>
+            <strong class="truncate">
+              {playerTitle(
+                store.player.stream.title,
+                store.player.stream.author,
+              ) || store.player.status}
+            </strong>
+            <span class="truncate">
+              {stripTopic(store.player.stream.author)}
+            </span>
+          </div>
+          <PlayButton compact />
+        </div>
+      </Show>
+      <Show when={store.queue.list.length > 0}>
+        <div class="queue-subhead">
+          <h2>
+            {t("player_up_next")} · {store.queue.list.length}
+          </h2>
+          <span>{totalQueueDuration(store.queue.list)}</span>
+        </div>
+      </Show>
       <Show
         when={!store.queue.isLoading}
-        fallback={<i class="ri-loader-3-line loading-spinner"></i>}
+        fallback={<i class="ri-loader-3-line loading-spinner" />}
       >
         <Show
           when={store.queue.list.length > 0}
@@ -129,7 +183,10 @@ export default function () {
                 <button
                   type="button"
                   class="choice-chip"
-                  onClick={() => openSubView("search")}
+                  onClick={() => {
+                    openSubView("search");
+                    focusSearchInput();
+                  }}
                 >
                   <i class="ri-search-2-line" />
                   {t("nav_search")}

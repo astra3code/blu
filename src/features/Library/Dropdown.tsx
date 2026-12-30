@@ -77,83 +77,103 @@ export default function Dropdown() {
   return (
     <>
       <details ref={detailsRef}>
-        <summary>
-          <i aria-label="More Options" class="ri-more-2-fill"></i>
+        <summary aria-label={t("settings_more_options")}>
+          <i aria-hidden="true" class="ri-more-2-fill" />
         </summary>
-        <ul>
-          <li
-            onClick={() => {
+        <ul
+          class="library-actions"
+          onClick={(e) => {
+            if ((e.target as Element).closest("button"))
               detailsRef?.removeAttribute("open");
-              setShowConfigure(true);
-            }}
-          >
-            <i class="ri-archive-stack-line"></i>&nbsp;{t("library_configure")}
+          }}
+        >
+          <li>
+            <button type="button" onClick={() => setShowConfigure(true)}>
+              <i aria-hidden="true" class="ri-archive-stack-line" />
+              {t("library_configure")}
+            </button>
           </li>
-          <li onClick={() => document.getElementById("upload_ytify")?.click()}>
-            <label>
-              <i class="ri-import-line"></i>&nbsp;{t("library_import")}
-            </label>
-            <input type="file" id="upload_ytify" onChange={importLibrary} />
-          </li>
-          <li id="exportBtn" onClick={exportLibrary}>
-            <i class="ri-export-line"></i>&nbsp;{t("library_export")}
-          </li>
-          <li id="cleanLibraryBtn" onClick={() => cleanLibrary()}>
-            <i class="ri-delete-bin-2-line"></i>&nbsp;{t("library_clean")}
-          </li>
-
-          <li
-            onClick={() => document.getElementById("upload_songshift")?.click()}
-          >
-            <label>
-              <i class="ri-refresh-line"></i>&nbsp;Import Playlists from
-              SongShift
-            </label>
+          <li>
+            <button
+              type="button"
+              onClick={() => document.getElementById("upload_ytify")?.click()}
+            >
+              <i aria-hidden="true" class="ri-import-line" />
+              {t("library_import")}
+            </button>
             <input
+              hidden
               type="file"
-              id="upload_songshift"
-              onChange={async (e) =>
-                (await import("@modules/importSongshiftStreams")).default(
-                  e.target.files![0],
-                )
-              }
+              accept=".json,application/json"
+              id="upload_ytify"
+              onChange={importLibrary}
             />
           </li>
-
-          <li
-            id="importYTPlaylistBtn"
-            onClick={async () => {
-              detailsRef?.removeAttribute("open");
-              (await import("@modules/importYouTubePlaylist")).default();
-            }}
-          >
-            <i class="ri-youtube-fill youtube-icon"></i>&nbsp;
-            {t("library_import_yt_playlist")}
+          <li>
+            <button type="button" id="exportBtn" onClick={exportLibrary}>
+              <i aria-hidden="true" class="ri-export-line" />
+              {t("library_export")}
+            </button>
           </li>
-
-          <Show
-            when={store.config.dbsync}
-            fallback={
-              <li
-                onClick={() => {
-                  render(() => <Login />, document.body);
-                }}
-              >
-                <i class="ri-cloud-fill"></i>&nbsp;Cloud Sync
-              </li>
-            }
-          >
-            <li
+          <li>
+            <button
+              type="button"
+              onClick={() =>
+                document.getElementById("upload_songshift")?.click()
+              }
+            >
+              <i aria-hidden="true" class="ri-refresh-line" />
+              {t("library_songshift")}
+            </button>
+            <input
+              hidden
+              type="file"
+              id="upload_songshift"
+              onChange={async (e) => {
+                const file = e.currentTarget.files?.[0];
+                if (file)
+                  (await import("@modules/importSongshiftStreams")).default(
+                    file,
+                  );
+              }}
+            />
+          </li>
+          <li>
+            <button
+              type="button"
+              id="importYTPlaylistBtn"
               onClick={async () => {
+                (await import("@modules/importYouTubePlaylist")).default();
+              }}
+            >
+              <i aria-hidden="true" class="ri-youtube-fill youtube-icon" />
+              {t("library_import_yt_playlist")}
+            </button>
+          </li>
+          <li>
+            <button
+              type="button"
+              onClick={async () => {
+                if (!store.config.dbsync) {
+                  render(() => <Login />, document.body);
+                  return;
+                }
                 const { cleanupSyncState } = await import("@modules/cloudSync");
                 cleanupSyncState();
                 setConfig("dbsync", "");
                 location.reload();
               }}
             >
-              <i class="ri-cloud-fill"></i>&nbsp;Logout
-            </li>
-          </Show>
+              <i aria-hidden="true" class="ri-cloud-fill" />
+              {t(store.config.dbsync ? "menu_logout" : "guide_sync_title")}
+            </button>
+          </li>
+          <li>
+            <button type="button" id="cleanLibraryBtn" onClick={cleanLibrary}>
+              <i aria-hidden="true" class="ri-delete-bin-2-line" />
+              {t("library_clean")}
+            </button>
+          </li>
         </ul>
       </details>
       <Show when={showConfigure()}>

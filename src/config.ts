@@ -162,6 +162,7 @@ export function loadConfig(): AppConfig {
 
 const createDefaultDrawer = () => ({
   recentSearches: [] as string[],
+  recentSaves: [] as string[],
   discovery: [] as (YTItem & { frequency: number })[],
   lastMainFeature: "search" as "search" | "library",
   lastList: null as { id: string; type: string; shared?: boolean } | null,

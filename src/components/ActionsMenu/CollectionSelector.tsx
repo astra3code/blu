@@ -2,6 +2,7 @@ import { store, t } from "@stores";
 import {
   addToCollection,
   CACHED_COLLECTION,
+  RESERVED_COLLECTIONS,
   createCollection,
   getCollection,
   getCollectionsKeys,
@@ -18,7 +19,7 @@ export default function (_: { close?: () => void; data: TrackItem[] }) {
     if (!value) return;
 
     if (isNew) {
-      title = prompt("Collection Title ?")?.trim();
+      title = prompt(t("menu_collection_title"))?.trim();
 
       if (title) {
         createCollection(title);
@@ -45,6 +46,7 @@ export default function (_: { close?: () => void; data: TrackItem[] }) {
       return [];
     }
 
+    void store.libraryUpdated;
     const keys =
       store.config.cachingMode === "off"
         ? getCollectionsKeys()
@@ -57,7 +59,7 @@ export default function (_: { close?: () => void; data: TrackItem[] }) {
   };
 
   const label = (key: string) =>
-    key === CACHED_COLLECTION ? t("hub_cached") : key;
+    key in RESERVED_COLLECTIONS ? t(RESERVED_COLLECTIONS[key][1]) : key;
 
   return (
     <select
@@ -71,14 +73,14 @@ export default function (_: { close?: () => void; data: TrackItem[] }) {
       </option>
       <option value="+cl">{t("collection_selector_create_new")}</option>
       <Show when={getKeys(true).length}>
-        <optgroup label="Add to Collection">
+        <optgroup label={t("collection_selector_add_to")}>
           <For each={getKeys(true)}>
             {(v) => <option value={v}>{label(v)}</option>}
           </For>
         </optgroup>
       </Show>
       <Show when={getKeys(false).length}>
-        <optgroup label="Remove from Collection">
+        <optgroup label={t("menu_collection_remove")}>
           <For each={getKeys(false)}>
             {(v) => <option value={"-cl" + v}>{label(v)}</option>}
           </For>

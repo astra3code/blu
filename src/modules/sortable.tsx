@@ -1,3 +1,4 @@
+import { setStore, t } from "@stores";
 import { For, onSettled } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import { reorderItem } from "@utils";
@@ -147,6 +148,32 @@ function SortableList<T>(props: SortableProps<T>) {
     }
   };
 
+  // Keyboard reordering works on the same focused track as pointer dragging.
+  function moveByKey(e: KeyboardEvent) {
+    if (!e.altKey || !["ArrowDown", "ArrowUp"].includes(e.key) || activeItem)
+      return;
+    const row = (e.target as HTMLElement).closest<HTMLElement>(
+      ".sortable-item",
+    );
+    if (!row?.querySelector(handleSelector())) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const from = Number(row.dataset.index);
+    const to = from + (e.key === "ArrowDown" ? 1 : -1);
+    if (to < 0 || to >= props.items.length) return;
+    const link = e.target as HTMLElement;
+    notify(reorderItem(props.items, from, to));
+    requestAnimationFrame(() => {
+      if (link.isConnected) link.focus();
+      const current =
+        link.closest<HTMLElement>(".sortable-item")?.dataset.index;
+      if (current !== undefined && Number(current) !== from)
+        setStore((s) => {
+          s.snackbar = t("move_item", String(Number(current) + 1));
+        });
+    });
+  }
+
   // --- Pointer handling (mouse, touch and pen share one code path) ---
 
   const onPointerDown = (e: PointerEvent) => {
@@ -236,11 +263,13 @@ function SortableList<T>(props: SortableProps<T>) {
 
   onSettled(() => {
     if (!containerRef) return;
+    containerRef.addEventListener("keydown", moveByKey);
     containerRef.addEventListener("pointerdown", onPointerDown);
     containerRef.addEventListener("click", onHandleClick, true);
     containerRef.addEventListener("dragstart", onNativeDragStart);
     return () => {
       if (containerRef) {
+        containerRef.removeEventListener("keydown", moveByKey);
         containerRef.removeEventListener("pointerdown", onPointerDown);
         containerRef.removeEventListener("click", onHandleClick, true);
         containerRef.removeEventListener("dragstart", onNativeDragStart);
@@ -253,7 +282,7 @@ function SortableList<T>(props: SortableProps<T>) {
     <div
       ref={containerRef}
       id={props.id}
-      class={`sortable-list${props.class ? ` ${props.class}` : ""}`}
+      class={["sortable-list", props.class]}
     >
       <For each={props.items}>
         {(item, index) => {

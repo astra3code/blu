@@ -18,9 +18,9 @@ const SECTIONS: SectionConfigItem[] = [
     icon: "ri-calendar-schedule-fill",
   },
   { key: "history", label: "library_history", icon: "ri-memories-fill" },
-  { key: "favorites", label: "library_favorites", icon: "ri-heart-fill" },
-  { key: "liked", label: "library_liked", icon: "ri-thumb-up-fill" },
-  { key: "cached", label: "hub_cached", icon: "ri-thunderstorms-fill" },
+  { key: "favorites", label: "library_music_favorites", icon: "ri-heart-fill" },
+  { key: "liked", label: "library_liked_audio", icon: "ri-thumb-up-fill" },
+  { key: "cached", label: "home_offline", icon: "ri-thunderstorms-fill" },
   { key: "discovery", label: "hub_discovery", icon: "ri-compass-3-fill" },
 ];
 
@@ -56,7 +56,7 @@ export default function ConfigureModal(props: { close: () => void }) {
         ref={dialogRef}
         class="displayer configure-library-modal"
         onClick={handleBackdropClick}
-        onClose={props.close}
+        onClose={() => props.close()}
       >
         <div class="configure-modal-header">
           <h4>{t("library_configure")}</h4>
@@ -67,7 +67,7 @@ export default function ConfigureModal(props: { close: () => void }) {
               dialogRef?.close();
             }}
             aria-label={t("close")}
-          ></button>
+          />
         </div>
 
         <div class="configure-modal-list">
@@ -89,7 +89,7 @@ export default function ConfigureModal(props: { close: () => void }) {
                   }}
                 >
                   <span class="configure-item-label">
-                    <i class={item.icon}></i>
+                    <i class={item.icon} />
                     {t(item.label)}
                   </span>
                   <i
@@ -98,7 +98,7 @@ export default function ConfigureModal(props: { close: () => void }) {
                         ? "ri-toggle-fill toggle-on"
                         : "ri-toggle-line toggle-off"
                     }
-                  ></i>
+                  />
                 </div>
               );
             }}

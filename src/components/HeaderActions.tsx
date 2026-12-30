@@ -7,7 +7,8 @@ export default function HeaderActions() {
     <>
       <div class="right-group">
         <Show when={store.config.dbsync}>
-          <i
+          <button
+            type="button"
             id="syncNow"
             class={{
               "ri-cloud-fill": store.syncState === "synced",
@@ -18,17 +19,17 @@ export default function HeaderActions() {
             }}
             aria-label={
               store.syncState === "dirty" || store.syncState === "error"
-                ? "Save to Cloud"
+                ? t("sync_save")
                 : store.syncState === "synced"
-                  ? "Import from Cloud"
-                  : "Syncing"
+                  ? t("sync_import")
+                  : t("login_syncing_btn")
             }
             onClick={() => {
               import("@modules/cloudSync").then(({ runSync }) => {
                 runSync(store.config.dbsync);
               });
             }}
-          ></i>
+          />
         </Show>
         <Show when={store.nav.active !== "settings"}>
           <button

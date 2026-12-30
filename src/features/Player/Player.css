@@ -330,96 +330,67 @@
   }
 }
 
-.lyrics {
-  aspect-ratio: 1;
-  flex: 1;
-  min-height: 0;
-  max-height: 100%;
-  max-width: 100%;
-  align-self: center;
-  background-color: var(--onBg);
-  border-radius: var(--roundness);
-  padding: 0 var(--size-3);
-  overflow-y: auto;
-
-  p {
-    margin: var(--size-5) 0;
-    font-size: var(--font-size-1);
-    opacity: 0.7;
-
-    &.seekable {
-      cursor: pointer;
-
-      &:hover {
-        opacity: 0.9;
-      }
-    }
-
-    &.active {
-      font-weight: var(--font-weight-6);
-      opacity: 1;
-    }
-  }
-
-  @media (orientation: portrait) {
-    aspect-ratio: unset;
-    width: calc(100% + var(--size-fluid-2) * 2);
-    max-width: none;
-    margin-inline: calc(0px - var(--size-fluid-2));
-    align-self: stretch;
-    border-radius: 0;
-  }
-
-  @media (orientation: landscape) {
-    aspect-ratio: unset;
-    width: calc(100% + var(--size-fluid-3) * 2);
-    max-width: none;
-    margin-inline: calc(0px - var(--size-fluid-3));
-    align-self: stretch;
-    border-radius: 0;
-    text-align: center;
-    padding: 0 var(--size-6);
-
-    p {
-      margin: var(--size-6) 0;
-      font-size: var(--font-size-4);
-      line-height: 1.4;
-      opacity: 0.55;
-
-      &.active {
-        font-size: var(--font-size-5);
-        opacity: 1;
-      }
-    }
-  }
-}
-
 #playerSection .lyrics {
-  -webkit-mask-image: linear-gradient(
-    to bottom,
-    transparent 0%,
-    black 18%,
-    black 82%,
-    transparent 100%
-  );
-  mask-image: linear-gradient(
-    to bottom,
-    transparent 0%,
-    black 18%,
-    black 82%,
-    transparent 100%
-  );
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  .lyric-tools {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.4rem;
+    padding: 0.15rem;
+    button {
+      min-width: 44px;
+      min-height: 44px;
+      border-radius: 1rem;
+      background: var(--onBg);
+      padding: 0 0.7rem;
+      font-weight: 600;
+    }
+    button[aria-pressed] {
+      margin-inline-end: auto;
+      font-size: 0.9rem;
+    }
+    button[aria-pressed="true"] {
+      background: var(--accent);
+      color: var(--bg);
+    }
+  }
+  .lyric-lines {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    position: relative;
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--bg) 75%, transparent);
+    padding: 0.55rem 0.8rem;
+    p,
+    button {
+      line-height: 1.4;
+      font-size: var(--lyric-size);
+      padding: 0.55rem 0.3rem;
+      color: var(--muted);
+      text-align: start;
+      font-weight: 500;
+      width: 100%;
+      overflow-wrap: anywhere;
+    }
+    button {
+      display: block;
+      min-height: 44px;
+    }
+    button[aria-current] {
+      color: var(--accent);
+      font-weight: 700;
+    }
+    button:focus-visible {
+      outline-offset: -2px;
+    }
+  }
 }
-
-#playerSection:not(.bg-none) .lyrics {
-  background-color: rgb(from var(--onBg) r g b / 0.55);
-  backdrop-filter: blur(var(--size-px-2));
-}
-
-#playerSection.bg-none .lyrics {
-  background-color: transparent;
-}
-
 #playerSection .mainShelf #playButton.ri-refresh-line {
   font-size: 1.85rem;
   width: 3.35rem;
