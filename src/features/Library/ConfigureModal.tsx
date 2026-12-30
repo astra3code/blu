@@ -55,6 +55,7 @@ export default function ConfigureModal(props: { close: () => void }) {
       <dialog
         ref={dialogRef}
         class="displayer configure-library-modal"
+        aria-label={t("library_configure")}
         onClick={handleBackdropClick}
         onClose={() => props.close()}
       >
