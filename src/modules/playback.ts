@@ -42,17 +42,18 @@ export function proxyHandler(
 }
 
 export async function quickSwitch() {
-  const { audio, stream, playbackState } = store.player;
-  if (!stream.id) return;
-  if (playbackState === "playing") audio.pause();
-  const timeOfSwitch = audio.currentTime;
-  await player(stream.id);
-  if (!audio.src || stream.id !== store.player.stream.id) return;
-  audio.currentTime = timeOfSwitch;
+  const { audio, stream } = store.player;
+  const id = stream.id;
+  if (!id || id.startsWith("nd:") || !audio.src || audio.error) return;
+  const resume = !audio.paused && !audio.ended;
+  const position = audio.currentTime;
+  await player(id, false);
+  if (!audio.src || store.player.stream.id !== id) return;
+  audio.currentTime = position;
   setStore((s) => {
-    s.player.currentTime = timeOfSwitch;
+    s.player.currentTime = position;
   });
-  audio.play().catch(() => {});
+  if (resume) audio.play().catch(() => {});
 }
 
 async function preferredStream(audioStreams: AudioStream[]) {

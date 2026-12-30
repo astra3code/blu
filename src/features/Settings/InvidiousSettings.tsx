@@ -1,5 +1,5 @@
 import { createSignal, Show } from "solid-js";
-import { setConfig, setStore, store } from "@stores";
+import { setConfig, setStore, store, t } from "@stores";
 import { normalizeInstanceUrl } from "@config";
 import { isMixedContentLocalHttp } from "@modules/navidrome/config";
 
@@ -94,7 +94,7 @@ export default function InvidiousSettings() {
   return (
     <form class="nd-settings-card" onSubmit={handleTestAndSave}>
       <div class="nd-field">
-        <label for="ivUrl">Instance URL</label>
+        <label for="ivUrl">{t("nd_server_url")}</label>
         <input
           id="ivUrl"
           type="url"
@@ -104,7 +104,7 @@ export default function InvidiousSettings() {
         />
         <Show when={isMixedContentLocalHttp(url())}>
           <div class="nd-status warn">
-            <i class="ri-information-line"></i>
+            <i class="ri-information-line" />
             <div>
               <p>
                 Firefox &amp; Safari block HTTP local IPs from HTTPS sites.
@@ -134,35 +134,31 @@ export default function InvidiousSettings() {
             class={
               testing() ? "ri-loader-3-line loading-spinner" : "ri-check-line"
             }
-          ></i>
-          {testing() ? "Connecting..." : "Test & Save"}
+          />
+          {testing() ? t("nd_testing") : t("nd_test_save")}
         </button>
 
         <Show when={store.config.invidiousInstance}>
           <button type="button" onClick={handleClear}>
-            Clear
+            {t("nd_clear_filters")}
           </button>
         </Show>
       </div>
 
       <Show when={status().msg}>
-        <div class={["nd-status", status().kind]}>
+        <div class={["nd-status", status().kind]} role="status">
           <i
             class={
               status().kind === "ok" ? "ri-check-line" : "ri-error-warning-line"
             }
-          ></i>
+          />
           <span>{status().msg}</span>
         </div>
       </Show>
 
       <div class="nd-status">
-        <i class="ri-information-line"></i>
-        <span>
-          Using a custom instance keeps it private: Community submissions,
-          playback cache lookups, and hosted fallback are skipped while set. You
-          can still open Community from Home.
-        </span>
+        <i class="ri-information-line" />
+        <span>{t("settings_instance_hint")}</span>
       </div>
     </form>
   );

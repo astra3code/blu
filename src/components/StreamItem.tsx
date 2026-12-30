@@ -148,6 +148,7 @@ export default function (
           }
 
           setStore((s) => {
+            s.player.isWatching = !!s.config.watchMode;
             s.player.stream = {
               id: data.id,
               title: data.title,

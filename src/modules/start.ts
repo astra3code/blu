@@ -19,6 +19,10 @@ import { getCachedTrackIds } from "@modules/audioCache";
 import { initTrackStore } from "@modules/trackStore";
 
 export default async function () {
+  // The startup view is resolved from the URL. A reload from settings (for
+  // example after importing preferences) must not leave a phantom Back entry.
+  if (history.state?.panel === "settings")
+    history.replaceState({ ...history.state, panel: null }, "");
   // Handle /s/:id, /album/:id, /artist/:id, /channel/:id, /playlist/:id URLs by transforming them internally
   const pathParts = location.pathname.split("/");
   if (pathParts.length === 3) {
