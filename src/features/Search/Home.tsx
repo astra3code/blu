@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js";
+import { createSignal, lazy, createMemo, For, Show } from "solid-js";
 import { t, store, setStore, getSearchResults } from "@stores";
 import {
   getCollection,
@@ -22,6 +22,7 @@ type Topic = readonly [
   subtitle: string,
   query: string,
 ];
+const ArtistProfile = lazy(() => import("./ArtistProfile"));
 const spotlights = [
   ["diamond", "Diamond Platnumz"],
   ["tems", "Tems"],
@@ -121,6 +122,7 @@ function collectionPreview(id: "history" | "favorites") {
 }
 
 export default function Home(props: { category: string }) {
+  const [artistOpen, setArtistOpen] = createSignal<readonly [string, string]>();
   const spoken = () => props.category === "podcasts";
   const favorites = createMemo(() =>
     props.category === "favorites" ? collectionPreview("favorites") : [],
@@ -297,7 +299,15 @@ export default function Home(props: { category: string }) {
             </For>
           </div>
         </div>
-        <Show when={!spoken() && !store.offline && !store.search.focused}>
+        <Show when={!spoken() && !store.search.focused}>
+          <Show when={artistOpen()}>
+            {(artist) => (
+              <ArtistProfile
+                artist={artist()}
+                close={() => setArtistOpen(undefined)}
+              />
+            )}
+          </Show>
           <div class="artist-shelf">
             <h2>{t("home_artists")}</h2>
             <div class="spotlights">
@@ -305,18 +315,8 @@ export default function Home(props: { category: string }) {
                 {([key, artist]) => (
                   <button
                     type="button"
-                    onClick={() => {
-                      store.nav.search.ref?.scrollTo({
-                        top: 0,
-                        behavior: "instant",
-                      });
-                      setStore((s) => {
-                        s.search.page = 1;
-                        s.search.results = [];
-                        s.config.searchFilter = "all";
-                      });
-                      void getSearchResults(true, artist, "all");
-                    }}
+                    aria-haspopup="dialog"
+                    onClick={() => setArtistOpen([key, artist])}
                   >
                     <Show when={store.config.loadImage}>
                       <img

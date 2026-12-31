@@ -19,7 +19,7 @@ import { getTrack } from "@modules/trackStore";
 
 type Rank = { rank: number; title: string; artist: string; cover?: string };
 let cached: { rows: Rank[]; until: number } | undefined;
-function find(query: string, filter = "all") {
+export function find(query: string, filter = "all") {
   if (document.activeElement instanceof HTMLInputElement)
     document.activeElement.blur();
   clearSuggestions();

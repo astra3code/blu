@@ -1,0 +1,128 @@
+dialog.artist-profile {
+  margin: auto;
+  padding: 0;
+  width: min(32rem, calc(100% - 1.25rem));
+  max-height: 90dvh;
+  border: var(--border);
+  border-radius: 1.5rem;
+  color: inherit;
+  background: linear-gradient(
+    165deg,
+    light-dark(#fbd9e1, #61424d),
+    var(--bg) 48%
+  );
+  overscroll-behavior: contain;
+  &::backdrop {
+    background: rgb(10 8 9 / 72%);
+    backdrop-filter: blur(6px);
+  }
+  section {
+    padding: clamp(1rem, 4vw, 1.6rem);
+  }
+  header,
+  .track {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+  }
+  header div,
+  .track span {
+    flex: 1;
+    min-width: 0;
+  }
+  header img {
+    width: clamp(3.5rem, 18vw, 6rem);
+    aspect-ratio: 1;
+    border-radius: 50%;
+    object-fit: cover;
+    object-position: 50% 28%;
+  }
+  h2 {
+    font-size: clamp(1.18rem, 5vw, 1.6rem);
+    line-height: 1.2;
+    margin: 0 0 0.5rem;
+  }
+  h3 {
+    margin: 1.35rem 0 0.7rem;
+    font-size: 1.1rem;
+  }
+  small,
+  p {
+    color: var(--muted);
+    font-size: 0.82rem;
+    display: block;
+    margin: 0.25rem 0;
+  }
+  button {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    text-align: start;
+    min-height: 44px;
+    overflow-wrap: anywhere;
+  }
+  button:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  .ri-close-large-line {
+    min-width: 44px;
+    text-align: center;
+    align-self: flex-start;
+    border-radius: 50%;
+    background: var(--onBg);
+  }
+  .catalog-search {
+    border-radius: 2rem;
+    padding: 0.45rem 0.9rem;
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 0.86rem;
+    font-weight: 600;
+  }
+  .records {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    gap: 0.8rem;
+    align-items: start;
+  }
+  .record img,
+  .track img {
+    object-fit: cover;
+    aspect-ratio: 1;
+    border-radius: 0.72rem;
+  }
+  .record img {
+    width: 100%;
+    margin-bottom: 0.45rem;
+  }
+  .record strong {
+    font-size: 0.9rem;
+  }
+  .track {
+    width: 100%;
+    padding-block: 0.38rem;
+  }
+  .track img {
+    width: 3.05rem;
+  }
+  .track i {
+    font-size: 1.15rem;
+    color: var(--muted);
+    padding-inline: 0.45rem;
+  }
+  .track strong {
+    font-size: 0.96rem;
+  }
+  @media (hover: hover) {
+    .record:enabled:hover,
+    .track:enabled:hover {
+      color: var(--accent);
+    }
+  }
+}
