@@ -10,13 +10,14 @@ import org.json.*;
 
 final class Catalog {
   private static final String[] SEARCH = {
-    "https://y.com.sb",
+    "https://yt.omada.cafe",
     "https://yt.chocolatemoo53.com",
     "https://invi.susurrando.com",
-    "https://yt.omada.cafe",
+    "https://y.com.sb",
     "https://watch.privacy.com.de"
   };
   private static final String[] STREAM = {
+    "https://yt.omada.cafe",
     "https://invidious.f5.si",
     "https://yt.chocolatemoo53.com",
     "https://invi.susurrando.com",
@@ -92,6 +93,7 @@ final class Catalog {
   }
 
   static List<Track> search(Context c, String query) throws IOException {
+    boolean answered = false;
     for (String server : servers(c, SEARCH)) {
       if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
       try {
@@ -105,10 +107,12 @@ final class Catalog {
           if (!id.matches("[a-zA-Z0-9_-]{11}") || title.isEmpty()) continue;
           list.add(new Track(id, title, r.optString("author")));
         }
-        return list;
+        answered = true;
+        if (!list.isEmpty()) return list;
       } catch (IOException | JSONException ignored) {
       }
     }
+    if (answered) return Collections.emptyList();
     throw new IOException("No search provider available");
   }
 
@@ -163,32 +167,9 @@ final class Catalog {
     return result;
   }
 
-  // Same stream contract as the site. Never resolve metadata from this endpoint.
   static String stream(Context c, Track track) throws IOException {
     if (track.local()) throw new IOException("Local file missing");
     if (track.privateTrack()) return Navidrome.require(track).stream(track);
-    for (String server : servers(c, STREAM)) {
-      if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-      try {
-        JSONObject data = new JSONObject(json(server + "/api/v1/videos/" + track.id));
-        JSONArray formats = data.getJSONArray("adaptiveFormats");
-        int best = -1;
-        String selected = null;
-        for (int i = 0; i < formats.length(); i++) {
-          JSONObject f = formats.getJSONObject(i);
-          String mime = f.optString("type"), url = f.optString("url");
-          if (!mime.startsWith("audio/") || !url.startsWith("https://")) continue;
-          int score =
-              Math.min(999999, f.optInt("bitrate")) + (mime.startsWith("audio/mp4") ? 1000000 : 0);
-          if (score > best) {
-            selected = secure(url).toString();
-            best = score;
-          }
-        }
-        if (selected != null) return selected;
-      } catch (IOException | JSONException ignored) {
-      }
-    }
-    throw new IOException("No stream available");
+    return AudioSources.create(c, track, Catalog::json).next();
   }
 }

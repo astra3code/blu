@@ -193,8 +193,37 @@ final class Artwork {
     };
   }
 
+  static ImageView chart(Context context, Chart entry) {
+    Bitmap cached = entry.image == null ? null : memory.get(entry.image);
+    if (cached != null) {
+      Frame result = new Frame(context);
+      result.setImageBitmap(cached);
+      result.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      return result;
+    }
+    Frame view =
+        new Frame(context) {
+          boolean started;
+
+          @Override
+          protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (started || entry.image == null) return;
+            started = true;
+            post(
+                () -> {
+                  if (isAttachedToWindow()) releaseArt(entry.image, this);
+                });
+          }
+        };
+    view.setImageResource(R.drawable.blu);
+    view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    return view;
+  }
+
   static void releaseArt(String url, ImageView view) {
-    if (!url.startsWith("https://is1-ssl.mzstatic.com/image/thumb/")) return;
+    if (url == null || !url.matches("https://is[0-9]+(-ssl)?\\.mzstatic\\.com/image/thumb/.+"))
+      return;
     request(
         url,
         () -> fetch(url, false),

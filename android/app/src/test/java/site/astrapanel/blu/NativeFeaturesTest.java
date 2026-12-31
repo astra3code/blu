@@ -279,4 +279,296 @@ public class NativeFeaturesTest {
     assertEquals(0L, service.remainingMinutes());
     service.onDestroy();
   }
+
+  @Test
+  public void smallLibraryGetsDiscoveryWithoutLeakingOffline() {
+    List<Discovery.Artist> artists = Discovery.load(RuntimeEnvironment.getApplication());
+    Track a = new Track("abcdefgh123", "First", "Singer");
+    Track b = new Track("abcdefgh124", "Second", "Singer");
+    List<Track> mine = Arrays.asList(a, b);
+    List<Chart> world =
+        Arrays.asList(
+            new Chart("New hit", "Another", null), new Chart("First", "Singer - Topic", null));
+    List<Discovery.Pick> mix =
+        Discovery.mix(mine, world, Collections.emptyList(), artists, null, true, 0);
+    assertEquals(24, mix.size());
+    assertSame(a, mix.get(0).track);
+    assertSame(b, mix.get(1).track);
+    assertEquals("New hit", mix.get(2).entry.name);
+    assertEquals(
+        2, Discovery.mix(mine, world, Collections.emptyList(), artists, null, false, 0).size());
+    assertEquals(
+        1, Discovery.mix(mine, world, Collections.emptyList(), artists, a, false, 0).size());
+    assertEquals(
+        24,
+        Discovery.mix(
+                Collections.emptyList(),
+                Collections.emptyList(),
+                Collections.emptyList(),
+                artists,
+                null,
+                true,
+                0)
+            .size());
+    Set<String> unique = new HashSet<>();
+    for (Discovery.Pick p : mix)
+      assertTrue(unique.add(Discovery.songKey(p.entry.name, p.entry.artist)));
+  }
+
+  @Test
+  public void globalChartPreservesRankAndRestrictsCovers() throws Exception {
+    JSONArray rows = new JSONArray();
+    for (int i = 0; i < 100; i++)
+      rows.put(
+          new JSONObject()
+              .put("artistName", "Singer")
+              .put("title", "Track " + i)
+              .put(
+                  "artwork",
+                  new JSONObject()
+                      .put(
+                          "dictionary",
+                          new JSONObject()
+                              .put(
+                                  "url",
+                                  i == 0
+                                      ? "https://is1-ssl.mzstatic.com/image/thumb/album/{w}x{h}bb.{f}"
+                                      : "https://other.example/bad.jpg"))));
+    String page =
+        "<script id=\"serialized-server-data\">{\"data\":[{\"data\":{\"sections\":[{}, {\"items\":"
+            + rows
+            + "}]}}]}</script>";
+    List<Chart> tracks = Chart.global(page);
+    assertEquals(100, tracks.size());
+    assertEquals("Track 99", tracks.get(99).name);
+    assertEquals(
+        "https://is1-ssl.mzstatic.com/image/thumb/album/300x300bb.jpg", tracks.get(0).image);
+    assertNull(tracks.get(1).image);
+    assertThrows(JSONException.class, () -> Chart.global("<html>Unavailable</html>"));
+  }
+
+  private static final String FIXTURE =
+      "{\"adaptiveFormats\":[null,"
+          + "{\"type\":\"audio/mp4\",\"url\":\"http://invalid/stream\"},"
+          + "{\"type\":\"audio/webm\",\"url\":\"https://audio.example/second\"},"
+          + "{\"type\":\"audio/mp4; codecs=aac\",\"url\":\"/first\"}]}";
+
+  @Test
+  public void providerRecoveryAndAccountIsolation() throws Exception {
+    List<String> requests = new ArrayList<>();
+    AudioSources sources =
+        new AudioSources(
+            new Track("abcdefgh123", "A", "B"),
+            address -> {
+              requests.add(address);
+              return address.startsWith("https://unavailable.example") ? "" : FIXTURE;
+            },
+            true,
+            "https://unavailable.example",
+            "https://audio.example");
+    assertEquals("https://audio.example/first", sources.next());
+    assertEquals("https://audio.example/second", sources.next());
+    assertThrows(IOException.class, sources::next);
+    assertTrue(requests.size() <= 4);
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> new AudioSources(Track.imported("A", "B"), address -> FIXTURE, false));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            new AudioSources(
+                new Track("nd-0123456789abcdef-NDI", "A", "B"), address -> FIXTURE, false));
+    assertTrue(
+        AudioSources.formats(
+                new JSONObject(
+                    "{\"adaptiveFormats\":[{\"type\":\"video/mp4\",\"url\":\"https://audio.example/movie\"}]}"),
+                "https://audio.example")
+            .isEmpty());
+  }
+
+  private Playback playbackFixture(Track... tracks) throws Exception {
+    android.app.Application app = RuntimeEnvironment.getApplication();
+    android.net.ConnectivityManager cm =
+        app.getSystemService(android.net.ConnectivityManager.class);
+    android.net.NetworkCapabilities caps =
+        org.robolectric.shadows.ShadowNetworkCapabilities.newInstance();
+    Shadows.shadowOf(caps).addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET);
+    Shadows.shadowOf(cm).setNetworkCapabilities(cm.getActiveNetwork(), caps);
+    Library.get(app).prefs.edit().putString("server", "https://audio.example").commit();
+    File dir = new File(app.getCacheDir(), "artwork");
+    dir.mkdirs();
+    for (Track t : tracks)
+      try (InputStream in = app.getAssets().open("artists/tems.jpg")) {
+        java.nio.file.Files.copy(
+            in,
+            new File(dir, t.id + ".jpg").toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+      }
+    Playback service = Robolectric.buildService(Playback.class).create().get();
+    service.metadata =
+        url -> {
+          assertTrue(url.startsWith("https://audio.example/"));
+          return FIXTURE;
+        };
+    return service;
+  }
+
+  private void pump(java.util.function.BooleanSupplier done) throws Exception {
+    for (int i = 0; i < 120 && !done.getAsBoolean(); i++) {
+      Thread.sleep(8);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(20, TimeUnit.MILLISECONDS);
+    }
+    assertTrue(done.getAsBoolean());
+  }
+
+  @Test
+  public void mediaFailureTriesSecondSourceAndQueueModes() throws Exception {
+    Track a = new Track("fixture1111", "One", "Singer");
+    Track b = new Track("abcdefgh124", "Two", "Singer");
+    Track c = new Track("abcdefgh125", "Three", "Singer");
+    Playback service = playbackFixture(a, b, c);
+    List<org.robolectric.shadows.ShadowMediaPlayer> players = new ArrayList<>();
+    org.robolectric.shadows.ShadowMediaPlayer.setCreateListener((p, shadow) -> players.add(shadow));
+    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+        org.robolectric.shadows.util.DataSource.toDataSource("https://audio.example/first"),
+        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(61000, -1));
+    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+        org.robolectric.shadows.util.DataSource.toDataSource("https://audio.example/second"),
+        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(60000, 0));
+    try {
+      service.start(Arrays.asList(a, b), 0);
+      pump(() -> players.size() == 1);
+      players.get(0).invokeErrorListener(1, -1004);
+      pump(() -> service.isPlaying());
+      assertEquals(2, players.size());
+      assertEquals(60000, service.duration);
+      assertNull(service.error);
+      assertSame(a, service.track);
+      service.playNext(c);
+      assertEquals(Arrays.asList(a, c, b), service.queue());
+      service.toggleShuffle();
+      assertSame(a, service.queue().get(0));
+      service.toggleShuffle();
+      assertEquals(Arrays.asList(a, c, b), service.queue());
+      service.cycleRepeat();
+      service.cycleRepeat();
+      assertEquals(0, service.afterCompletion());
+      service.pause();
+      assertFalse(service.active());
+    } finally {
+      service.onDestroy();
+    }
+  }
+
+  @Test
+  public void cancellingStartupIgnoresLateResult() throws Exception {
+    Track a = new Track("abcdefg1234", "One", "Artist");
+    Playback service = playbackFixture(a);
+    CountDownLatch entered = new CountDownLatch(1),
+        allow = new CountDownLatch(1),
+        finished = new CountDownLatch(1);
+    service.metadata =
+        url -> {
+          entered.countDown();
+          try {
+            allow.await(3, TimeUnit.SECONDS);
+          } catch (InterruptedException ignored) {
+          }
+          finished.countDown();
+          return FIXTURE;
+        };
+    try {
+      service.start(Collections.singletonList(a), 0);
+      assertTrue(entered.await(3, TimeUnit.SECONDS));
+      service.pause();
+      allow.countDown();
+      assertTrue(finished.await(3, TimeUnit.SECONDS));
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(45, TimeUnit.SECONDS);
+      assertFalse(service.active());
+      assertNull(service.error);
+    } finally {
+      service.onDestroy();
+    }
+  }
+
+  @Test
+  public void catalogRequiresMatchingArtistAndRecording() {
+    Chart pick = new Chart("Title", "Artist", null);
+    Track different = new Track("abcdefg1011", "Title", "Someone");
+    Track remix = new Track("abcdefg1012", "Title (Remix)", "Artist - Topic");
+    Track song =
+        new Track("abcdefg1013", "Artist - Title (Official Music Video)", "ArtistOfficial");
+    assertNull(Discovery.match(pick, Arrays.asList(different, remix)));
+    assertSame(song, Discovery.match(pick, Arrays.asList(different, remix, song)));
+  }
+
+  @Test
+  public void allSourcesFailWithoutLeavingPlayerStuck() throws Exception {
+    Track track = new Track("fixture2222", "Broken", "Artist");
+    Playback service = playbackFixture(track);
+    try {
+      service.metadata = url -> "{}";
+      service.start(Collections.singletonList(track), 0);
+      pump(() -> service.error != null);
+      assertFalse(service.active());
+      assertEquals(0, service.duration);
+      assertEquals(service.getString(R.string.custom_failed), service.error);
+      assertSame(track, service.track);
+    } finally {
+      service.onDestroy();
+    }
+  }
+
+  @Test
+  public void savedAudioUsesFileBeforeAnyProvider() throws Exception {
+    Track track = new Track("fixture3333", "Saved", "Artist");
+    Playback service = playbackFixture(track);
+    File file = Library.get(service).audio(track);
+    try {
+      try (FileOutputStream out = new FileOutputStream(file)) {
+        out.write(new byte[256]);
+      }
+      java.util.concurrent.atomic.AtomicInteger calls =
+          new java.util.concurrent.atomic.AtomicInteger();
+      service.metadata =
+          url -> {
+            calls.incrementAndGet();
+            return FIXTURE;
+          };
+      org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(
+          source -> new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(42000, 0));
+      service.start(Collections.singletonList(track), 0);
+      pump(service::isPlaying);
+      assertEquals(42000, service.duration);
+      assertEquals(0, calls.get());
+    } finally {
+      service.onDestroy();
+      file.delete();
+    }
+  }
+
+  @Test
+  public void prepareTimeoutAdvancesAndStopCancelsDeadline() throws Exception {
+    Track track = new Track("fixture4444", "Stalled", "Artist");
+    Playback service = playbackFixture(track);
+    List<org.robolectric.shadows.ShadowMediaPlayer> players = new ArrayList<>();
+    org.robolectric.shadows.ShadowMediaPlayer.setCreateListener((p, shadow) -> players.add(shadow));
+    org.robolectric.shadows.ShadowMediaPlayer.setMediaInfoProvider(
+        source ->
+            new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(
+                60000, players.size() == 1 ? -1 : 0));
+    try {
+      service.start(Collections.singletonList(track), 0);
+      pump(() -> players.size() == 1);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(10, TimeUnit.SECONDS);
+      pump(service::isPlaying);
+      assertEquals(2, players.size());
+      service.stop();
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(35, TimeUnit.SECONDS);
+      assertNull(service.track);
+      assertNull(service.error);
+    } finally {
+      service.onDestroy();
+    }
+  }
 }

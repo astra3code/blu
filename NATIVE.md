@@ -1,4 +1,6 @@
-# Blu 1.3 native previews
+# Blu native previews
+
+Android 1.4 · Apple and Qt desktop 1.3
 
 These are separate applications in the Blu repository. They use system media players or Qt Multimedia, without a browser or a WebView. The website continues to build independently. The applications use the same genre art, link format and Invidious search and streaming contract as the web client.
 
@@ -6,7 +8,7 @@ These are separate applications in the Blu repository. They use system media pla
 
 Blu welcomes you with its rose waveform on charcoal. The launch screen does not wait for a network response. Choose a featured artist in Browse to see releases, track picks and matching audio on your device. Select a release or track pick to search. Photos come from Wikimedia Commons and are included with the apps. See **Settings → Photo credits** or [the credits file](public/artists/credits.txt) for photographers, sources and licenses.
 
-On Android, Browse shows recently played covers when listening history is enabled. The Tanzania chart loads public Apple Music chart metadata and cover images when connected. Tapping a chart entry searches for its title and artist. The offline message opens Downloads. Android also supplies artwork to the media session for compatible lock screens and notifications.
+On Android, Browse shows recently played covers when listening history is enabled. Browse defaults to Global Trending. Switch to Tanzania for the local chart. See all opens the full list. Blu reads public chart metadata from [Apple Music Top 100 Global](https://music.apple.com/us/playlist/top-100-global/pl.d25f5d1181894928af76c85c967f8f31) and the Tanzania most-played feed. Only titles, artists and cover addresses are cached for chart display. Blu refreshes them after six hours on the next visit and retains the previous list if a feed goes down. The global page format can change. Tapping a chart entry searches Blu for that artist and title. Blu starts a matching public result when the title and artist match, or shows the alternatives for review. The offline message opens Downloads. Android also supplies artwork to the media session for compatible lock screens and notifications.
 
 Public track thumbnails use the corresponding video ID on the YouTube image CDN. Private tracks never use that CDN. Navidrome images come from the connected server, and compatible local files can supply embedded cover art. The desktop player reads embedded artwork as media loads. Thumbnails are cached separately from audio, so offline covers can disappear after cache cleanup. Items without an image retain the Blu waveform.
 
@@ -16,8 +18,17 @@ The six profiles use a snapshot of Apple Music catalog metadata in [catalog.json
 
 Blu ranks items from Favorites, Listen later and Downloads on the device. It favors unplayed items and familiar artists and skips the current track. Imported and private items are eligible only when saved. On Android, **Settings → Playback** lets you turn off recommendations, listening history or cover colors. Turning off history excludes past plays from the mix. When offline, Android recommends downloaded items only.
 
+On Android, For you blends up to 24 distinct library items, recent plays, chart entries and featured artist picks. Tap the circular arrows to refresh or See all to browse the full list. The app fetches public charts without sending your library. Choosing a suggested recording sends its public artist and title to search. Private search keeps public charts and suggestions out of the mix.
+
+## Android playback recovery
+
+Blu checks the local file first. Public playback uses provider-hosted and regular audio options, remembering which public server last started playback for this session. A rejected or stalled source triggers another attempt with a fresh decoder. There are at most six decoder attempts and a 32-second startup deadline. Pausing, skipping and stopping invalidate earlier callbacks. A custom server stays exclusive. Navidrome and imported tracks never use the public resolver.
+
+If all options fail, Retry starts a new selection. The alternate action opens Downloads, Settings or the original public YouTube page, depending on the source and connection. External playback requires an explicit tap. The availability of public streaming depends on third-party services.
+
 ## Android player controls
 
+- Use the track menu to choose Play next or Add to queue. Shuffle keeps the current track playing and restores the original order when switched off. Repeat cycles through all tracks, the current track and off.
 - Swipe left or right on the cover or mini player to change tracks in a queue. Swipe down on the cover to minimize and up on the mini player to reopen it. On iPhone and iPad, swipe sideways on the audio cover.
 - Open **Settings → Sound & sleep timer** or tap the equalizer or moon in Now playing. Choose Flat, Bass, Voice or Bright, or adjust the five frequency sliders. Changes are stored on this device. The equalizer starts off and applies only to Blu’s audio session. Available bands and gain limits depend on the output device. Unsupported devices retain the original audio.
 - Choose 15, 30 or 60 minutes to pause playback automatically. Select Off to cancel. The timer follows the playback service across tracks and clears when the service stops.

@@ -262,6 +262,8 @@ public final class Playback extends Service {
   void start(List<Track> items, int selected) {
     if (items.isEmpty()) return;
     queue.clear();
+    originalOrder.clear();
+    shuffled = false;
     queue.addAll(items);
     select(selected);
   }
@@ -272,11 +274,70 @@ public final class Playback extends Service {
 
   void enqueue(Track t) {
     if (track == null) start(Collections.singletonList(t), 0);
-    else queue.add(t);
+    else {
+      queue.add(t);
+      if (shuffled) originalOrder.add(t);
+    }
+  }
+
+  void playNext(Track item) {
+    if (track == null) {
+      enqueue(item);
+      return;
+    }
+    queue.add(index + 1, item);
+    if (shuffled) originalOrder.add(originalOrder.indexOf(track) + 1, item);
   }
 
   void skip(int by) {
     if (!queue.isEmpty()) select((index + by + queue.size()) % queue.size());
+  }
+
+  private int generation;
+  private AudioSources sources;
+  AudioSources.Metadata metadata = Catalog::json;
+  private boolean fromDisk, recovering;
+  private int opens;
+  private int resumeAt;
+  private Runnable watchdog, deadline;
+  boolean shuffled;
+  int repeatMode;
+  private final List<Track> originalOrder = new ArrayList<>();
+
+  String status() {
+    if (error != null) return error;
+    if (!loading) return "";
+    return getString(recovering ? R.string.retrying_audio : R.string.preparing);
+  }
+
+  void toggleShuffle() {
+    if (queue.size() < 2) return;
+    shuffled = !shuffled;
+    if (shuffled) {
+      originalOrder.clear();
+      originalOrder.addAll(queue);
+      queue.remove(index);
+      Collections.shuffle(queue);
+      queue.add(0, track);
+      index = 0;
+    } else {
+      queue.clear();
+      queue.addAll(originalOrder);
+      index = queue.indexOf(track);
+      originalOrder.clear();
+    }
+    publish();
+  }
+
+  void cycleRepeat() {
+    repeatMode = (repeatMode + 1) % 3;
+    publish();
+  }
+
+  int afterCompletion() {
+    if (repeatMode == 2) return index;
+    if (index + 1 < queue.size()) return index + 1;
+    return repeatMode == 1 ? 0 : -1;
   }
 
   private void select(int selected) {
@@ -286,78 +347,175 @@ public final class Playback extends Service {
     artwork = null;
     shade = Ambient.DEFAULT;
     error = null;
+    opens = 0;
+    recovering = false;
+    resumeAt = db.position(track);
     loading = true;
     startService(new Intent(this, Playback.class));
     publish();
     final Track item = track;
-    final MediaPlayer player = media = new MediaPlayer();
+    final int token = generation;
     Artwork.request(
         this,
         item,
         cover -> {
-          if (media == player && track == item && cover != null && error == null) {
+          if (generation == token && track == item && cover != null) {
             artwork = cover;
             shade = Ambient.color(cover);
             publish();
           }
         });
-    player.setAudioAttributes(attributes());
-    player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
-    player.setOnErrorListener(
-        (p, what, extra) -> {
-          fail(p);
-          return true;
-        });
-    player.setOnPreparedListener(
-        p -> {
-          if (media != p) return;
-          ready = true;
-          profile.attach(p.getAudioSessionId());
-          duration = Math.max(0, p.getDuration());
-          int last = db.position(item);
-          if (last > 0 && last < duration - 2000) p.seekTo(last);
-          loading = false;
-          play();
-        });
-    player.setOnCompletionListener(
-        p -> {
-          if (media != p) return;
-          ready = false;
-          db.position(item, 0);
-          if (index + 1 < queue.size()) skip(1);
-          else {
-            release();
-            sound.abandonAudioFocusRequest(focus);
-            publish();
-          }
-        });
+    fromDisk = db.audio(item).isFile();
+    if (!fromDisk && item.publicTrack()) {
+      try {
+        sources = AudioSources.create(this, item, metadata);
+      } catch (java.io.IOException e) {
+        failed();
+        return;
+      }
+    }
+    limitStartup();
+    resolve();
+  }
+
+  private void limitStartup() {
+    int token = generation;
+    deadline =
+        () -> {
+          if (generation == token && loading) failed();
+        };
+    main.postDelayed(deadline, 32000);
+  }
+
+  private void resolve() {
+    final int token = generation;
+    final Track item = track;
+    final AudioSources cursor = sources;
+    final boolean saved = fromDisk;
     request =
         io.submit(
             () -> {
               try {
                 String source =
-                    db.audio(item).isFile()
+                    saved
                         ? db.audio(item).getAbsolutePath()
-                        : Catalog.stream(this, item);
+                        : cursor != null ? cursor.next() : Catalog.stream(this, item);
                 main.post(
                     () -> {
-                      if (media != player) return;
-                      try {
-                        player.setDataSource(source);
-                        player.prepareAsync();
-                      } catch (Exception e) {
-                        fail(player);
-                      }
+                      if (generation != token || !loading) return;
+                      prepare(item, source);
                     });
-              } catch (Exception e) {
-                main.post(() -> fail(player));
+              } catch (Exception ex) {
+                main.post(
+                    () -> {
+                      if (generation == token && loading) failed();
+                    });
               }
             });
   }
 
+  private void prepare(Track item, String source) {
+    opens++;
+    final MediaPlayer player;
+    try {
+      player = media = new MediaPlayer();
+      player.setAudioAttributes(attributes());
+      player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
+      player.setOnErrorListener(
+          (p, what, extra) -> {
+            fail(p);
+            return true;
+          });
+      player.setOnPreparedListener(
+          p -> {
+            if (p != media || !loading) return;
+            clearTimers();
+            ready = true;
+            profile.attach(p.getAudioSessionId());
+            duration = Math.max(0, p.getDuration());
+            if (resumeAt > 0 && resumeAt < duration - 2000) p.seekTo(resumeAt);
+            loading = false;
+            play();
+          });
+      player.setOnCompletionListener(
+          p -> {
+            if (media != p || !ready) return;
+            ready = false;
+            db.position(item, 0);
+            int next = afterCompletion();
+            if (next >= 0) select(next);
+            else {
+              release();
+              sound.abandonAudioFocusRequest(focus);
+              publish();
+            }
+          });
+      if (fromDisk) {
+        try (java.io.FileInputStream in = new java.io.FileInputStream(source)) {
+          player.setDataSource(in.getFD());
+        }
+      } else player.setDataSource(source);
+      watchdog =
+          () -> {
+            if (media == player && loading) fail(player);
+          };
+      main.postDelayed(watchdog, 9000);
+      player.prepareAsync();
+    } catch (java.io.IOException | RuntimeException failure) {
+      if (media != null) fail(media);
+      else failed();
+    }
+  }
+
+  private void clearTimers() {
+    if (watchdog != null) main.removeCallbacks(watchdog);
+    if (deadline != null) main.removeCallbacks(deadline);
+    watchdog = deadline = null;
+  }
+
+  private void closeDecoder() {
+    if (watchdog != null) main.removeCallbacks(watchdog);
+    watchdog = null;
+    main.removeCallbacks(checkpoint);
+    profile.detach();
+    MediaPlayer old = media;
+    media = null;
+    if (old != null) old.release();
+    ready = playing = resume = false;
+    duration = 0;
+  }
+
   private void fail(MediaPlayer p) {
-    if (media != p) return;
-    error = getString(Catalog.online(this) ? R.string.unavailable : R.string.offline);
+    if (p != media || p == null) return;
+    if (sources == null) {
+      failed();
+      return;
+    }
+    if (!loading) {
+      int at = position();
+      resumeAt = at > 0 ? at : db.position(track);
+      if (!playing) {
+        failed();
+        return;
+      }
+      limitStartup();
+    }
+    closeDecoder();
+    recovering = true;
+    loading = true;
+    publish();
+    resolve();
+  }
+
+  private void failed() {
+    int reason;
+    if (fromDisk) reason = R.string.bad_copy;
+    else if (track.local()) reason = R.string.local_missing;
+    else if (!Catalog.online(this)) reason = R.string.offline;
+    else if (track.privateTrack()) reason = R.string.nd_failed;
+    else if (!db.prefs.getString("server", "").isEmpty()) reason = R.string.custom_failed;
+    else reason = opens == 0 ? R.string.providers_failed : R.string.stream_failed;
+    error = getString(reason);
     release();
     sound.abandonAudioFocusRequest(focus);
     publish();
@@ -378,6 +536,7 @@ public final class Playback extends Service {
     }
     try {
       media.start();
+      if (sources != null) sources.played();
       db.played(track);
       main.postDelayed(checkpoint, 10000);
       publish();
@@ -426,14 +585,14 @@ public final class Playback extends Service {
   }
 
   private void release() {
+    generation++;
+    clearTimers();
+    sources = null;
     if (request != null) request.cancel(true);
     main.removeCallbacks(checkpoint);
     save();
-    profile.detach();
-    if (media != null) media.release();
-    media = null;
-    duration = 0;
-    ready = loading = playing = resume = false;
+    closeDecoder();
+    loading = false;
   }
 
   void stop() {
@@ -441,6 +600,10 @@ public final class Playback extends Service {
     release();
     sound.abandonAudioFocusRequest(focus);
     track = null;
+    error = null;
+    originalOrder.clear();
+    shuffled = false;
+    repeatMode = 0;
     artwork = null;
     shade = Ambient.DEFAULT;
     queue.clear();
