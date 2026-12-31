@@ -15,10 +15,46 @@ import {
   seedReservedCollections,
 } from "@modules/library";
 import { player } from "@modules/playback";
-import { getCachedTrackIds } from "@modules/audioCache";
-import { initTrackStore } from "@modules/trackStore";
+import { getCachedTrackIds, getCachedTrackIdsSync } from "@modules/audioCache";
+import { initTrackStore, getTrack, putTracks } from "@modules/trackStore";
 
 export default async function () {
+  const updateNetwork = () =>
+    setStore((s) => {
+      s.offline = navigator.onLine === false;
+    });
+  window.addEventListener("online", updateNetwork);
+  window.addEventListener("offline", updateNetwork);
+  // Hydrate track metadata before a saved track is opened via a deep link.
+  await initTrackStore();
+  const retained = new Set(
+    getCachedTrackIdsSync().filter((id) => !getTrack(id)),
+  );
+  if (retained.size) {
+    const { readDownloads } = await import("./downloadHistory");
+    const restored = readDownloads()
+      .filter((row) => retained.has(row.id))
+      .map(({ id, author, authorId, title, duration, at }) => ({
+        id,
+        author,
+        authorId,
+        title,
+        duration,
+        modified: at,
+      }));
+    if (restored.length) await putTracks(restored);
+  }
+  if (
+    store.offline &&
+    !params.has("s") &&
+    (!params.size || params.has("library")) &&
+    store.config.cachingMode !== "off"
+  ) {
+    setStore((s) => {
+      s.nav.active = "library";
+      s.config.libraryTab = "downloads";
+    });
+  }
   // The startup view is resolved from the URL. A reload from settings (for
   // example after importing preferences) must not leave a phantom Back entry.
   if (history.state?.panel === "settings")
@@ -46,7 +82,7 @@ export default async function () {
     }
   }
 
-  if (!params.size) {
+  if (!params.size && !(store.offline && store.config.cachingMode !== "off")) {
     setStore((s) => {
       s.nav.active = "search";
     });
@@ -74,7 +110,6 @@ export default async function () {
   if (shared) {
     fetchCollection(shared, true);
   } else if (collection) {
-    await initTrackStore();
     setStore((s) => {
       s.libraryUpdated = (s.libraryUpdated || 0) + 1;
     });
@@ -161,7 +196,6 @@ export default async function () {
   }
 
   if (!collection || shared) {
-    await initTrackStore();
     setStore((s) => {
       s.libraryUpdated = (s.libraryUpdated || 0) + 1;
     });
@@ -171,9 +205,16 @@ export default async function () {
 
   // Must follow cleanseLibraryData, which can strip ids from the cached list.
   // Deletes OPFS files the cached collection no longer lists.
-  getCachedTrackIds().catch(() => {});
+  void getCachedTrackIds()
+    .then(() =>
+      setStore((s) => {
+        s.libraryUpdated++;
+      }),
+    )
+    .catch(() => {});
 
-  import("@modules/metadataFixer").then((m) => m.runMetadataFixer());
+  if (!store.offline)
+    import("@modules/metadataFixer").then((m) => m.runMetadataFixer());
 
   if (store.config.dbsync) {
     import("@modules/cloudSync").then((m) => m.initSyncLifecycle());

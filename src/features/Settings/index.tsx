@@ -555,6 +555,7 @@ export default function Settings() {
                   "settings_caching_mode_auto",
                   "settings_caching_mode_on_demand",
                   "guide_offline_title",
+                  "downloads",
                 )
               }
               onChange={(e) => changeCache(e.target)}
@@ -565,6 +566,18 @@ export default function Settings() {
               </option>
               <option value="off">{t("settings_caching_mode_off")}</option>
             </Selector>
+            <button
+              type="button"
+              class="setting-row action"
+              hidden={!matches("library", "downloads", "guide_offline_title")}
+              onClick={async () => {
+                const { showDownloads } = await import("@modules/offline");
+                showDownloads();
+              }}
+            >
+              <span>{t("downloads")}</span>
+              <i aria-hidden="true" class="ri-arrow-right-s-line" />
+            </button>
             <Toggle
               group="library"
               label="settings_store_history"

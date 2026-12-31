@@ -208,6 +208,8 @@ export const [store, setStore] = createStore<{
   updater?: () => void;
   actionsMenu?: TrackItem & { albumId?: string };
   snackbar?: string;
+  downloadNotice?: string;
+  offline: boolean;
   syncState?: SyncState;
   locale: string;
   translations: Record<TranslationKeys, string> | {};
@@ -226,6 +228,7 @@ export const [store, setStore] = createStore<{
 }>({
   api: import.meta.env.DEV ? "" : "https://api.ytify.workers.dev",
   useSaavn: true,
+  offline: typeof navigator !== "undefined" && navigator.onLine === false,
   locale: initLocale,
   translations: {},
   libraryUpdated: 0,
@@ -680,7 +683,11 @@ createRoot(() => {
               library.addToCollection("history", [played]);
           });
 
-          if (store.config.similarContent && store.player.isMusic)
+          if (
+            !store.offline &&
+            store.config.similarContent &&
+            store.player.isMusic
+          )
             void import("@modules/enqueueRelatedStreams").then((m) =>
               m.getRecommendations(id),
             );

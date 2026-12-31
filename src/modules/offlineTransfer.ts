@@ -4,7 +4,9 @@ export function expectedAudioBytes(response: Response): number | null {
   const { headers, status } = response;
   if (
     !response.body ||
-    /^(text\/|application\/(json|xml))/i.test(headers.get("content-type") || "")
+    /^(text\/|image\/|application\/([\w.-]+\+)?(json|xml))/i.test(
+      headers.get("content-type") || "",
+    )
   )
     return null;
   if (status === 206) {

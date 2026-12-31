@@ -1,27 +1,52 @@
-import { expectedAudioBytes, completeAudio } from "./offlineTransfer";
 import { createSignal } from "solid-js";
-import { store, setStore } from "@stores";
-import { proxyHandler } from "./playback";
+import { store, setStore, t, openSubView } from "@stores";
+import { isTopicAuthor, stripTopic } from "@utils";
 import {
   inFlight,
   getOpfsAudioDir,
-  isTrackCached,
-  isThumbnailCached,
   cacheTrackThumbnail,
   touchCachedTrack,
   getCachedTrackIdsSync,
   writeCachedIds,
-  thumbIdFromFileName,
-  removeThumbnailFiles,
+  deleteCachedOpus,
 } from "./audioCache";
+import { readAudio, writeAudio, removeAudio } from "./offlineFiles";
+import {
+  evictionCandidates,
+  readDownloads,
+  rememberDownload,
+  forgetDownload,
+  formatBytes,
+  markRemoved,
+} from "./downloadHistory";
+import { getTrack, putTrack } from "./trackStore";
 
-// Only successful saves belong in the persistent offline index.
-type Transfer = { status: "saving" | "failed"; percent?: number };
+type Transfer = {
+  status: "saving" | "failed";
+  track: TrackItem;
+  exportFile: boolean;
+  automatic: boolean;
+  received: number;
+  expected: number;
+  percent?: number;
+  quota?: boolean;
+};
 const [transfers, setTransfers] = createSignal<Record<string, Transfer>>({});
 export const transferFor = (id: string) => transfers()[id];
 export const offlineJobs = transfers;
+let noticeTimeout: ReturnType<typeof setTimeout> | undefined;
+function refresh() {
+  setStore((s) => {
+    s.libraryUpdated++;
+  });
+}
 export function clearTransfers() {
   setTransfers({});
+  markRemoved(readDownloads().map((entry) => entry.id));
+  setStore((s) => {
+    s.downloadNotice = undefined;
+  });
+  refresh();
 }
 function report(id: string, transfer?: Transfer) {
   setTransfers((previous) => {
@@ -31,230 +56,213 @@ function report(id: string, transfer?: Transfer) {
     return next;
   });
 }
-export async function offlineBytes() {
-  const dir = await getOpfsAudioDir();
-  if (!dir) return null;
-  const sizes = await measure(dir);
-  return Array.from(sizes.values()).reduce((n, size) => n + size, 0);
+export function dismissTransfer(id: string) {
+  if (inFlight.has(id)) return;
+  report(id);
+  forgetDownload(id);
+  refresh();
+}
+export function cancelTransfer(id: string) {
+  inFlight.get(id)?.abort();
+}
+export function showDownloads() {
+  openSubView("library");
+  setStore((s) => {
+    s.config.libraryTab = "downloads";
+    s.nav.player.state = false;
+    s.downloadNotice = undefined;
+  });
+  requestAnimationFrame(() => {
+    document
+      .querySelector(".right-panel")
+      ?.scrollIntoView({ behavior: "instant" });
+    store.nav.library.ref?.scrollTo({ top: 0, behavior: "instant" });
+  });
+}
+export function progressText(job: Transfer) {
+  if (job.status === "failed")
+    return t(job.quota ? "download_space" : "download_failed");
+  if (!job.received) return t("download_preparing");
+  const bytes = formatBytes(job.received, store.locale);
+  return job.percent === undefined
+    ? bytes
+    : job.percent +
+        "% · " +
+        bytes +
+        " / " +
+        formatBytes(job.expected, store.locale);
+}
+function notify(id: string, finished = false) {
+  clearTimeout(noticeTimeout);
+  const active = Object.values(transfers()).find(
+    (job) => !job.automatic && job.status === "saving",
+  );
+  const next = active?.track.id || id;
+  setStore((s) => {
+    s.downloadNotice = next;
+  });
+  if (finished && !active)
+    noticeTimeout = setTimeout(() => {
+      setStore((s) => {
+        if (s.downloadNotice === next) s.downloadNotice = undefined;
+      });
+    }, 5500);
 }
 
-/**
- * Fetches and saves the highest-quality Opus audio stream directly to OPFS.
- * Prioritizes itag 251 (~160 kbps Opus), with fallbacks to other Opus bitrates.
- * Also caches the track thumbnail alongside the audio track.
- */
-async function cacheHighestQualityOpus(
-  id: string,
-  music?: boolean,
-): Promise<boolean> {
-  if (!id || store.config.cachingMode === "off") return false;
-  if (inFlight.has(id) || id.startsWith("nd:")) return false;
+// Only the index is consulted for playback. Commit it after the browser has
+// closed and verified the complete audio file, including after an export.
+export async function saveDownload(
+  item: TrackItem,
+  exportFile = false,
+  automatic = false,
+) {
+  const { id, title, author, authorId, duration } = item;
+  const track = { id, title, author, authorId, duration };
+  const keep = store.config.cachingMode !== "off";
+  if (!id || id.startsWith("nd:") || inFlight.has(id) || (!keep && !exportFile))
+    return;
+  if (
+    automatic &&
+    (store.offline ||
+      getCachedTrackIdsSync().includes(id) ||
+      readDownloads().some(
+        (entry) => entry.id === id && entry.status === "removed",
+      ))
+  )
+    return;
   const controller = new AbortController();
   const { signal } = controller;
   inFlight.set(id, controller);
-  report(id, { status: "saving" });
-  let partial: FileSystemDirectoryHandle | undefined;
-  let saved = false;
+  const job: Transfer = {
+    track,
+    status: "saving",
+    exportFile,
+    automatic,
+    received: 0,
+    expected: 0,
+  };
+  report(id, job);
+  if (!automatic) notify(id);
+  let partial = false;
+  let committed = false;
+  let failed = false;
+  let logged = false;
   try {
-    if (getCachedTrackIdsSync().includes(id) && (await isTrackCached(id))) {
-      if (signal.aborted) return false;
-      saved = true;
-      touchCachedTrack(id);
-      if (!(await isThumbnailCached(id, music))) {
-        cacheTrackThumbnail(id, music).catch(() => {});
-      }
-      return true;
-    }
-
-    if (signal.aborted) return false;
-    // Drop a stale id left by an interrupted save in an older version.
-    if (getCachedTrackIdsSync().includes(id))
-      writeCachedIds(getCachedTrackIdsSync().filter((entry) => entry !== id));
-    const getStreamData = await import("@modules/getStreamData").then(
-      (m) => m.default,
-    );
-    const data = await getStreamData(id, signal);
-
-    if (
-      !data ||
-      !("adaptiveFormats" in data) ||
-      !Array.isArray(data.adaptiveFormats)
-    ) {
-      return false;
-    }
-
-    const audioStreams = data.adaptiveFormats.filter(
-      (s: { type?: string; url?: string }) =>
-        s.type?.startsWith("audio/") && s.url,
-    );
-
-    if (audioStreams.length === 0) return false;
-
-    // 1. Prioritize itag 251 (Opus ~160kbps, YouTube's highest audio quality)
-    let bestStream = audioStreams.find((s: { url: string }) =>
-      s.url.includes("itag=251"),
-    );
-
-    // 2. Fallback: highest bitrate Opus stream
-    if (!bestStream) {
-      const opusStreams = audioStreams
-        .filter((s: { type: string }) => s.type.includes("opus"))
-        .sort(
-          (a: { bitrate?: string }, b: { bitrate?: string }) =>
-            parseInt(b.bitrate || "0", 10) - parseInt(a.bitrate || "0", 10),
-        );
-      if (opusStreams.length > 0) bestStream = opusStreams[0];
-    }
-
-    // 3. Fallback: highest bitrate audio stream of any format
-    if (!bestStream) {
-      bestStream = audioStreams.sort(
-        (a: { bitrate?: string }, b: { bitrate?: string }) =>
-          parseInt(b.bitrate || "0", 10) - parseInt(a.bitrate || "0", 10),
-      )[0];
-    }
-
-    if (!bestStream?.url) return false;
-
-    const streamUrl = proxyHandler(bestStream.url, true);
-    const res = await fetch(streamUrl, { signal });
-    const expected = expectedAudioBytes(res);
-    if (expected === null || !res.body) return false;
-
-    const dir = await getOpfsAudioDir();
-    if (!dir) return false;
-
+    let file =
+      keep && getCachedTrackIdsSync().includes(id) ? await readAudio(id) : null;
     signal.throwIfAborted();
-    partial = dir;
-    const fileHandle = await dir.getFileHandle(`${id}.opus`, { create: true });
-    const writable = await fileHandle.createWritable();
-    let received = 0;
-    let previous = -1;
-    const counter = new TransformStream<Uint8Array, Uint8Array>({
-      transform(chunk, stream) {
-        received += chunk.byteLength;
-        const percent = expected
-          ? Math.min(99, Math.floor((100 * received) / expected))
-          : 0;
-        if (expected && percent !== previous) {
-          previous = percent;
-          report(id, { status: "saving", percent });
-        }
-        stream.enqueue(chunk);
-      },
-    });
-    await res.body.pipeThrough(counter).pipeTo(writable, { signal });
-    const file = await fileHandle.getFile();
-    if (!completeAudio(expected, received, file.size) || signal.aborted)
-      return false;
-
-    touchCachedTrack(id);
-    if (!getCachedTrackIdsSync().includes(id)) return false;
-    saved = true;
-    partial = undefined;
-    report(id);
-    setStore((s) => {
-      s.libraryUpdated++;
-    });
-
-    // Cache thumbnail alongside the opus audio track
-    await cacheTrackThumbnail(id, music).catch(() => {});
-
-    console.log(
-      `[OPFS] Successfully cached highest quality Opus and thumbnail for: ${id}`,
-    );
-    return true;
-  } catch (err) {
-    console.warn(`[OPFS] Failed to cache track ${id}:`, err);
-    return false;
+    if (!file) {
+      if (getCachedTrackIdsSync().includes(id))
+        writeCachedIds(getCachedTrackIdsSync().filter((key) => key !== id));
+      if (!automatic) {
+        rememberDownload(track, "saving", exportFile);
+        logged = true;
+      }
+      if (navigator.onLine === false) throw new Error("Offline");
+      const { downloadSource } = await import("./downloadSource");
+      const res = await downloadSource(id, signal, exportFile);
+      signal.throwIfAborted();
+      partial = keep;
+      file = await writeAudio(id, res, signal, keep, (received, expected) => {
+        report(id, {
+          ...job,
+          received,
+          expected,
+          percent: expected
+            ? Math.min(99, Math.floor((100 * received) / expected))
+            : undefined,
+        });
+      });
+    }
+    if (keep) {
+      if (!getTrack(id)) await putTrack({ ...track, modified: Date.now() });
+      signal.throwIfAborted();
+      touchCachedTrack(id);
+      if (!getCachedTrackIdsSync().includes(id))
+        throw new DOMException("Index full", "QuotaExceededError");
+      committed = true;
+      partial = false;
+    }
+    if (!automatic)
+      rememberDownload(track, keep ? "saved" : "file", exportFile, file.size);
+    if (exportFile) {
+      const { exportAudio } = await import("./downloadSource");
+      signal.throwIfAborted();
+      const artist = stripTopic(author || "");
+      await exportAudio(
+        file,
+        id,
+        artist ? artist + " - " + title : title || id,
+      );
+    }
+    if (keep && store.config.loadImage && !store.offline)
+      void cacheTrackThumbnail(id, isTopicAuthor(author))
+        .then((ok) => {
+          if (ok) refresh();
+        })
+        .catch(() => {});
+  } catch (error) {
+    if (!signal.aborted) {
+      failed = true;
+      const quota =
+        error instanceof DOMException && error.name === "QuotaExceededError";
+      if (!automatic && !committed)
+        rememberDownload(track, "failed", exportFile);
+      report(id, { ...job, status: "failed", quota });
+    } else if (
+      logged &&
+      !committed &&
+      store.config.cachingMode !== "off" &&
+      readDownloads().some(
+        (entry) => entry.id === id && entry.status === "saving",
+      )
+    ) {
+      rememberDownload(track, "cancelled", exportFile);
+    }
   } finally {
-    if (partial) await partial.removeEntry(id + ".opus").catch(() => {});
+    if (partial) await removeAudio(id, await getOpfsAudioDir());
     inFlight.delete(id);
-    report(id, saved || signal.aborted ? undefined : { status: "failed" });
-    setStore((s) => {
-      s.libraryUpdated++;
-    });
+    if (!failed) report(id);
+    refresh();
+    if (!automatic) notify(signal.aborted ? "" : id, true);
   }
 }
 
-/**
- * Caches a batch of tracks in descending priority, then trims the cache to the
- * configured ceiling. Returns the track IDs that eviction removed.
- */
-export async function cacheTracks(
-  ids: string[],
-  music?: boolean,
-): Promise<string[]> {
-  if (store.config.cachingMode === "off") return [];
-
+export async function cacheTracks(ids: string[], automatic = false) {
   for (const id of ids) {
-    if (id) await cacheHighestQualityOpus(id, music);
+    if (store.config.cachingMode === "off") break;
+    const track = getTrack(id);
+    if (track) await saveDownload(track, false, automatic);
   }
-
   return enforceCacheLimit();
 }
 
-/**
- * Evicts least-recently-used tracks until the cache fits within storage limits.
- * Returns the evicted track IDs.
- */
 export async function enforceCacheLimit(): Promise<string[]> {
   if (store.config.cachingMode === "off") return [];
-
-  const dir = await getOpfsAudioDir();
-  if (!dir) return [];
-
-  const sizes = await measure(dir);
-  // Oldest first, so the tail of the recency list is the first to go.
-  const known = getCachedTrackIdsSync();
-  const byAge = [
-    ...known.filter((id) => sizes.has(id)),
-    ...[...sizes.keys()].filter((id) => !known.includes(id)),
-  ].reverse();
-
   const evicted: string[] = [];
-  // Preserve the existing cache policy of trimming to 50 when it exceeds 100.
-  if (byAge.length > 100) {
-    for (const id of byAge) {
-      if (byAge.length - evicted.length <= 50) break;
-      if (inFlight.has(id)) continue;
-      try {
-        await dir.removeEntry(`${id}.opus`);
-      } catch {}
-      await removeThumbnailFiles(dir, id);
-
-      evicted.push(id);
-    }
+  for (const id of evictionCandidates(
+    getCachedTrackIdsSync(),
+    readDownloads(),
+  )) {
+    if (inFlight.has(id)) continue;
+    if (await deleteCachedOpus(id)) evicted.push(id);
   }
-
   if (evicted.length) {
     writeCachedIds(
       getCachedTrackIdsSync().filter((id) => !evicted.includes(id)),
     );
-    setStore((s) => {
-      s.libraryUpdated++;
-    });
-    console.log(`[OPFS] Evicted ${evicted.length} track(s)`);
+    refresh();
   }
-
   return evicted;
 }
 
-async function measure(dir: FileSystemDirectoryHandle) {
+export async function audioSizes(ids: string[]) {
   const sizes = new Map<string, number>();
-  // @ts-ignore - values() iterator exists on modern FileSystemDirectoryHandle
-  for await (const entry of dir.values()) {
-    if (entry.kind === "file") {
-      if (inFlight.has(entry.name.replace(/\.opus$/, ""))) continue;
-      if (entry.name.endsWith(".opus")) {
-        const id = entry.name.replace(/\.opus$/, "");
-        sizes.set(id, (sizes.get(id) || 0) + (await entry.getFile()).size);
-      } else if (entry.name.endsWith(".thumb")) {
-        const id = thumbIdFromFileName(entry.name);
-        sizes.set(id, (sizes.get(id) || 0) + (await entry.getFile()).size);
-      }
-    }
+  if (!ids.length) return sizes;
+  const dir = await getOpfsAudioDir();
+  for (const id of ids) {
+    const file = await readAudio(id, dir);
+    if (file) sizes.set(id, file.size);
   }
-
   return sizes;
 }

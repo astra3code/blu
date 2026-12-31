@@ -2,10 +2,9 @@ import { For, Show, createMemo } from "solid-js";
 import { getTrack } from "@modules/trackStore";
 import { generateImageUrl } from "@utils";
 import { t, store } from "@stores";
-import { getCachedTrackIdsSync } from "@modules/audioCache";
+
 import { type LibrarySectionKey } from "@config";
 import {
-  CACHED_COLLECTION,
   DISCOVERY_COLLECTION,
   fetchCollection,
   getCollectionsKeys,
@@ -49,13 +48,6 @@ export default function (props: {
     return [...keys].sort((a, b) => (meta[b] || 0) - (meta[a] || 0));
   });
 
-  const showCached = createMemo(
-    () =>
-      props.scope === "quickAccess" &&
-      store.config.cachingMode !== "off" &&
-      store.config.librarySections.cached,
-  );
-
   const showDiscovery = createMemo(
     () =>
       props.scope === "quickAccess" && store.config.librarySections.discovery,
@@ -64,7 +56,7 @@ export default function (props: {
   const tiles = createMemo(() => {
     void store.libraryUpdated;
     const keys = [...sortedCollections()];
-    if (showCached()) keys.push(CACHED_COLLECTION);
+
     if (showDiscovery()) keys.push(DISCOVERY_COLLECTION);
     return keys.map((id) => {
       const tracks = id === DISCOVERY_COLLECTION ? [] : getCollection(id);
@@ -79,13 +71,11 @@ export default function (props: {
         id,
         art: art.length === 4 ? art : art.slice(0, 1),
         count:
-          id === CACHED_COLLECTION
-            ? getCachedTrackIdsSync().length
-            : id === DISCOVERY_COLLECTION
-              ? store.drawer.discovery.length
-              : id in RESERVED_COLLECTIONS
-                ? getCollection(id).length
-                : tracks.length,
+          id === DISCOVERY_COLLECTION
+            ? store.drawer.discovery.length
+            : id in RESERVED_COLLECTIONS
+              ? getCollection(id).length
+              : tracks.length,
       };
     });
   });
@@ -134,9 +124,7 @@ export default function (props: {
                       ? "library_music_favorites"
                       : item.id === "liked"
                         ? "library_liked_audio"
-                        : item.id === CACHED_COLLECTION
-                          ? "home_offline"
-                          : RESERVED_COLLECTIONS[item.id][1],
+                        : RESERVED_COLLECTIONS[item.id][1],
                   )
                 : item.id}
             </span>

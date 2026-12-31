@@ -16,6 +16,7 @@ export type CachingMode = (typeof CACHING_MODES)[number];
  */
 export const LIBRARY_TABS = [
   "quickAccess",
+  "downloads",
   "myCollections",
   "subfeed",
   "featured",

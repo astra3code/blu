@@ -9,6 +9,7 @@ import {
 import "./Library.css";
 import Collections from "./Collections";
 import Activity from "./Activity";
+import Downloads, { DownloadsShortcut } from "./Downloads";
 import LocalSearch from "./LocalSearch";
 
 import { setConfig, t, store, setStore } from "@stores";
@@ -31,9 +32,8 @@ const Featured = lazy(() => import("./Featured"));
 export default function () {
   let libraryRef!: HTMLElement;
 
-  const [activeTab, setActiveTab] = createSignal<LibraryTab>(
-    store.config.libraryTab,
-  );
+  const activeTab = () => store.config.libraryTab;
+  const downloads = () => activeTab() === "downloads";
   const [sortMode, setSortMode] = createSignal<LibrarySort>(
     store.config.librarySort,
   );
@@ -72,10 +72,13 @@ export default function () {
   );
 
   const selectTab = (tab: LibraryTab) => {
-    setActiveTab(tab);
+    setIsSearching(false);
     setConfig("libraryTab", tab);
   };
 
+  createEffect(downloads, (on) => {
+    if (on) setIsSearching(false);
+  });
   const toggleSort = () => {
     const next = sortMode() === "name" ? "modified" : "name";
     setSortMode(next);
@@ -92,6 +95,7 @@ export default function () {
       },
     ];
 
+    items.push({ value: "downloads", label: t("downloads") });
     if (myCollections().length > 0) {
       items.push({
         value: "myCollections",
@@ -146,22 +150,27 @@ export default function () {
         <HeaderActions />
       </header>
 
-      <LocalSearch
-        onQueryChange={(query) => setIsSearching(Boolean(query.trim()))}
-      />
-
-      <Show when={!isSearching()}>
+      <Show when={!downloads()}>
+        <LocalSearch
+          onQueryChange={(query) => setIsSearching(Boolean(query.trim()))}
+        />
+      </Show>
+      <Show when={downloads() || !isSearching()}>
         <div class="library-tabs-row">
-          <button
-            type="button"
-            class="library-sort"
-            aria-label={t(
-              sortMode() === "name" ? "list_sort_name" : "list_sort_modified",
-            )}
-            onClick={toggleSort}
-          >
-            <i class={sortMode() === "name" ? "ri-sort-asc" : "ri-sort-desc"} />
-          </button>
+          <Show when={!downloads()}>
+            <button
+              type="button"
+              class="library-sort"
+              aria-label={t(
+                sortMode() === "name" ? "list_sort_name" : "list_sort_modified",
+              )}
+              onClick={toggleSort}
+            >
+              <i
+                class={sortMode() === "name" ? "ri-sort-asc" : "ri-sort-desc"}
+              />
+            </button>
+          </Show>
           <ChoiceChips
             class="library-tabs"
             ariaLabel={t("nav_library")}
@@ -171,7 +180,13 @@ export default function () {
           />
         </div>
 
+        <Show when={downloads()}>
+          <Downloads />
+        </Show>
         <Show when={activeTab() === "quickAccess"}>
+          <Show when={store.config.librarySections.cached}>
+            <DownloadsShortcut />
+          </Show>
           <Collections scope="quickAccess" sort={sortMode()} />
           <Activity />
         </Show>

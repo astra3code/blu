@@ -5,7 +5,14 @@ import {
   removeFromCollection,
 } from "@modules/library";
 import "./ActionsMenu.css";
-import { transferFor } from "@modules/offline";
+import {
+  transferFor,
+  progressText,
+  saveDownload,
+  showDownloads,
+  cancelTransfer,
+} from "@modules/offline";
+import DownloadIcon from "@components/DownloadIcon";
 import { onSettled, Show, createSignal } from "solid-js";
 import { render } from "@solidjs/web";
 import { LikeButton } from "@components/MediaPartials";
@@ -131,9 +138,11 @@ export default function () {
                 onClick={() => {
                   const item = store.actionsMenu;
                   if (!item || saving()) return;
-                  if (isCached())
-                    removeFromCollection(CACHED_COLLECTION, [item.id]);
-                  else addToCollection(CACHED_COLLECTION, [item]);
+                  if (isCached()) {
+                    if (confirm(t("download_remove_prompt", item.title)))
+                      removeFromCollection(CACHED_COLLECTION, [item.id]);
+                  } else
+                    void saveDownload(item, transfer()?.exportFile || false);
                 }}
               >
                 <i
@@ -165,6 +174,7 @@ export default function () {
         </div>
         <div class="offline-feedback" role="status">
           <Show when={saving()}>
+            <span>{transfer() ? progressText(transfer()!) : ""}</span>
             <progress
               value={transfer()?.percent}
               max="100"
@@ -172,7 +182,28 @@ export default function () {
             />
           </Show>
           <Show when={transfer()?.status === "failed"}>
-            {t("offline_failure")}
+            {t(transfer()?.quota ? "download_space" : "offline_failure")}
+          </Show>
+          <Show when={canDownload() && (isCached() || transfer())}>
+            <div class="offline-links">
+              <button
+                type="button"
+                onClick={() => {
+                  closeDialog();
+                  showDownloads();
+                }}
+              >
+                {t("download_view")}
+              </button>
+              <Show when={saving()}>
+                <button
+                  type="button"
+                  onClick={() => cancelTransfer(store.actionsMenu!.id)}
+                >
+                  {t("login_cancel")}
+                </button>
+              </Show>
+            </div>
           </Show>
         </div>
         <button
@@ -340,29 +371,26 @@ export default function () {
         <Show when={canDownload()}>
           <button
             type="button"
-            onClick={async () => {
+            class="download-file"
+            disabled={saving()}
+            onClick={() => {
               const item = store.actionsMenu;
+              if (!item) return;
+              void saveDownload(item, true);
               closeDialog();
-              if (!item?.id) return;
-              const artist = stripTopic(item.author || "");
-              const name = artist
-                ? `${artist} - ${item.title}`
-                : item.title || item.id;
-              setStore((s) => {
-                s.snackbar = t("offline_preparing", name);
-              });
-              const { downloadCachedOpus } =
-                await import("@modules/audioCache");
-              const ok = await downloadCachedOpus(item.id, name, true);
-              setStore((s) => {
-                s.snackbar = ok
-                  ? t("offline_downloaded", name)
-                  : t("offline_failure");
-              });
             }}
           >
-            <i class="ri-export-line" aria-hidden="true" />
-            {t("actions_menu_download_audio")}
+            <DownloadIcon />
+            <span>
+              {t("actions_menu_download_audio")}
+              <small>
+                {t(
+                  store.config.cachingMode === "off"
+                    ? "download_file_only"
+                    : "download_both",
+                )}
+              </small>
+            </span>
           </button>
         </Show>
 

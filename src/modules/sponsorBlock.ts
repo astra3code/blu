@@ -36,7 +36,12 @@ export async function fetchSponsorSegments(
   skippingToEnd = null;
 
   // "- Topic" / music uploads are excluded: SponsorBlock data on them is noise.
-  if (!store.config.sponsorblock || !videoId || isTopicAuthor(author)) {
+  if (
+    store.offline ||
+    !store.config.sponsorblock ||
+    !videoId ||
+    isTopicAuthor(author)
+  ) {
     return;
   }
 

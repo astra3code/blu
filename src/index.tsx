@@ -38,6 +38,7 @@ const views = {
 const NavBar = lazy(() => import("@components/NavBar"));
 const MiniPlayer = lazy(() => import("@components/MiniPlayer"));
 const ActionsMenu = lazy(() => import("@components/ActionsMenu"));
+const DownloadNotice = lazy(() => import("@components/DownloadNotice"));
 const SnackBar = lazy(() => import("@components/SnackBar"));
 
 export default function App() {
@@ -322,6 +323,19 @@ export default function App() {
 
       <Show when={store.actionsMenu?.id}>
         <ActionsMenu />
+      </Show>
+      <Show
+        when={
+          store.downloadNotice &&
+          !store.actionsMenu &&
+          !(
+            store.nav.active === "library" &&
+            store.config.libraryTab === "downloads" &&
+            !store.nav.player.state
+          )
+        }
+      >
+        <DownloadNotice />
       </Show>
       <Show when={store.snackbar}>
         <SnackBar />

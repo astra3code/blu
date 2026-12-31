@@ -15,7 +15,6 @@ import {
   lsSetJSON,
   lsRemove,
   lsKeys,
-  isTopicAuthor,
 } from "@utils";
 import {
   clearOpusCache,
@@ -298,8 +297,9 @@ export function recordTrackPlay(track: TrackItem) {
 
 export function cacheTrackOnFinished(track: TrackItem) {
   if (!track?.id || track.id.startsWith("nd:")) return;
-  if (store.config.cachingMode === "auto") {
-    syncAudioCache([track.id], isTopicAuthor(track.author));
+  if (!store.offline && store.config.cachingMode === "auto") {
+    if (!getTrack(track.id)) void putTrack({ ...track, modified: Date.now() });
+    void syncAudioCache([track.id], true);
   }
 }
 
@@ -307,12 +307,12 @@ export function cacheTrackOnFinished(track: TrackItem) {
  * Writes audio for the given tracks into the OPFS cache, then trims the cache
  * back within the configured limit. With no ids it only enforces the limit.
  */
-async function syncAudioCache(ids: string[], music?: boolean) {
+async function syncAudioCache(ids: string[], automatic = false) {
   if (store.config.cachingMode === "off") return;
 
   const { cacheTracks, enforceCacheLimit } = await import("./offline");
   const evicted = ids.length
-    ? await cacheTracks(ids, music)
+    ? await cacheTracks(ids, automatic)
     : await enforceCacheLimit();
 
   if (evicted.length) pruneOrphanTracks(evicted);
@@ -433,7 +433,10 @@ export function removeFromCollection(name: string, ids: string[]) {
   metaUpdater(name);
 
   if (deviceLocal)
-    void Promise.all(removed.map(deleteCachedOpus)).then(() =>
+    void Promise.all([
+      import("./downloadHistory").then((m) => m.markRemoved(removed)),
+      ...removed.map(deleteCachedOpus),
+    ]).then(() =>
       setStore((s) => {
         s.libraryUpdated++;
       }),

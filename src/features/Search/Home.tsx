@@ -164,8 +164,27 @@ export default function Home(props: { category: string }) {
 
   return (
     <>
-      <Show when={props.category === "discover" && store.search.focused}>
+      <Show
+        when={
+          !store.offline &&
+          props.category === "discover" &&
+          store.search.focused
+        }
+      >
         <Discovery focused />
+      </Show>
+      <Show when={store.offline}>
+        <button
+          type="button"
+          class="home-offline"
+          onClick={() =>
+            import("@modules/offline").then((m) => m.showDownloads())
+          }
+        >
+          <i aria-hidden="true" class="ri-music-2-line" />
+          <span>{t("download_disconnected")}</span>
+          <strong>{t("downloads")}</strong>
+        </button>
       </Show>
       <Show when={props.category === "favorites"}>
         <Show
@@ -270,7 +289,7 @@ export default function Home(props: { category: string }) {
             </For>
           </div>
         </div>
-        <Show when={!spoken() && !store.search.focused}>
+        <Show when={!store.offline && !spoken() && !store.search.focused}>
           <Discovery focused={false} />
         </Show>
         <Show when={spoken() || !recent().length}>
@@ -312,7 +331,13 @@ export default function Home(props: { category: string }) {
                 {(item) => (
                   <button
                     type="button"
-                    onClick={() => fetchCollection(item.id)}
+                    onClick={() =>
+                      item.id === "cached"
+                        ? void import("@modules/offline").then((m) =>
+                            m.showDownloads(),
+                          )
+                        : fetchCollection(item.id)
+                    }
                   >
                     <i
                       aria-hidden="true"
@@ -321,7 +346,7 @@ export default function Home(props: { category: string }) {
                     <span>
                       {t(
                         item.id === "cached"
-                          ? "home_offline"
+                          ? "downloads"
                           : RESERVED_COLLECTIONS[item.id][1],
                       )}
                     </span>

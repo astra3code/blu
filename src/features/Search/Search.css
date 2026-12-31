@@ -901,3 +901,19 @@ dialog.home-help {
 .search .regional:empty {
   display: none;
 }
+.home-offline {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  border-radius: 1rem;
+  background: var(--onBg);
+  padding: 0.8rem;
+  text-align: start;
+  i,
+  strong {
+    color: var(--accent);
+  }
+  strong {
+    margin-inline-start: auto;
+  }
+}
