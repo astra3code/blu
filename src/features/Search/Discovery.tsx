@@ -130,7 +130,10 @@ export default function Discovery(props: { focused: boolean }) {
                     decoding="async"
                     referrerpolicy="no-referrer"
                     onError={(e) => {
-                      e.currentTarget.hidden = true;
+                      const image = e.currentTarget;
+                      if (image.src.endsWith("/logo/x192.png"))
+                        image.style.visibility = "hidden";
+                      else image.src = "/logo/x192.png";
                     }}
                   />
                 </Show>
