@@ -230,6 +230,28 @@ struct Home: View {
             Text("Featured artists").font(.title3.bold())
             Portraits(select: find)
           }
+          let choices = ArtistProfile.picks(
+            Array(library.records.values), current: library.current?.id
+          ) { library.file($0) != nil }
+          if !choices.isEmpty {
+            Text("For you").font(.title3.bold())
+            ScrollView(.horizontal, showsIndicators: false) {
+              HStack(alignment: .top, spacing: 14) {
+                ForEach(choices.indices, id: \.self) { index in
+                  let song = choices[index]
+                  Button {
+                    library.start(choices, at: index)
+                  } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                      TrackCover(track: song).frame(width: 136, height: 136)
+                      Text(song.title).font(.headline).lineLimit(1)
+                      Text(song.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }.frame(width: 136, alignment: .leading)
+                  }.buttonStyle(.plain)
+                }
+              }
+            }
+          }
           if !tracks.isEmpty { Text("Recently played").font(.title3.bold()) }
         }
         if page == .browse && submitted && library.searching {
@@ -367,7 +389,121 @@ struct LaunchView: View {
   }
 }
 
+struct ArtistPhoto: View {
+  let key: String
+  var body: some View {
+    Group {
+      if let url = Bundle.main.url(forResource: key, withExtension: "jpg", subdirectory: "artists"),
+        let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+        let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+      {
+        Image(decorative: image, scale: 1).resizable().scaledToFill()
+      } else {
+        Color.rose.opacity(0.15).overlay { Image(systemName: "music.mic") }
+      }
+    }
+  }
+}
+
+struct PerformerSheet: View {
+  let artist: ArtistProfile
+  let select: (String) -> Void
+  @EnvironmentObject private var library: Library
+  @Environment(\.dismiss) private var dismiss
+  private var saved: [Track] {
+    let key = ArtistProfile.artist(artist.name)
+    return library.records.values.map(\.track).filter {
+      ArtistProfile.artist($0.artist) == key && library.file($0) != nil
+    }.sorted { $0.title < $1.title }
+  }
+  private func open(_ title: String) {
+    dismiss()
+    select(title.isEmpty ? artist.name : artist.name + " " + title)
+  }
+  private func release(_ entry: ArtistProfile.Release, album: Bool) -> some View {
+    Button {
+      open(entry.title)
+    } label: {
+      let layout =
+        album
+        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+        : AnyLayout(HStackLayout(spacing: 12))
+      layout {
+        AsyncImage(url: entry.art) { phase in
+          if let image = phase.image {
+            image.resizable().scaledToFill()
+          } else {
+            ArtistPhoto(key: artist.key)
+          }
+        }
+        .frame(width: album ? 132 : 52, height: album ? 132 : 52)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        VStack(alignment: .leading, spacing: 4) {
+          Text(entry.title).font(.headline).lineLimit(2)
+          Text(entry.year).font(.caption).foregroundStyle(.secondary)
+        }
+        if !album {
+          Spacer()
+          Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+        }
+      }.frame(width: album ? 132 : nil, alignment: .leading).contentShape(Rectangle())
+    }.buttonStyle(.plain)
+  }
+  var body: some View {
+    NavigationStack {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 16) {
+          HStack(spacing: 16) {
+            ArtistPhoto(key: artist.key).frame(width: 86, height: 86).clipShape(Circle())
+            VStack(alignment: .leading, spacing: 8) {
+              Text(artist.name).font(.title2.bold())
+              Button("Search artist") { open("") }.buttonStyle(.borderedProminent).tint(.rose)
+                .foregroundStyle(.black)
+            }
+          }
+          let matches = saved
+          if !matches.isEmpty {
+            Text("On device").font(.title3.bold())
+            ForEach(matches.indices, id: \.self) { i in
+              Button {
+                dismiss()
+                library.start(matches, at: i)
+              } label: {
+                Label(matches[i].title, systemImage: "play.circle.fill").frame(minHeight: 44)
+              }
+            }
+          }
+          Text("Albums & EPs").font(.title3.bold())
+          ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 14) {
+              ForEach(artist.albums.indices, id: \.self) { i in
+                release(artist.albums[i], album: true)
+              }
+            }
+          }
+          Text("Track picks").font(.title3.bold())
+          Text("Apple Music catalog · Select a title to search Blu").font(.footnote)
+            .foregroundStyle(.secondary)
+          ForEach(artist.tracks.indices, id: \.self) { i in release(artist.tracks[i], album: false)
+          }
+        }.padding(20)
+      }
+      .background(
+        LinearGradient(
+          colors: [Color.rose.opacity(0.23), .charcoal], startPoint: .top, endPoint: .center)
+      )
+      .toolbar {
+        ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+      }
+    }
+    #if os(macOS)
+      .frame(minWidth: 540, minHeight: 610)
+    #endif
+  }
+}
+
 struct Portraits: View {
+  @State private var selected: ArtistProfile?
   let select: (String) -> Void
   private let people = [
     ("diamond", "Diamond Platnumz"), ("tems", "Tems"), ("alikiba", "Alikiba"),
@@ -379,25 +515,21 @@ struct Portraits: View {
         ForEach(people.indices, id: \.self) { i in
           let person = people[i]
           Button {
-            select(person.1)
+            if let profile = ArtistProfile.all.first(where: { $0.key == person.0 }) {
+              selected = profile
+            } else {
+              select(person.1)
+            }
           } label: {
             VStack(spacing: 8) {
-              if let url = Bundle.main.url(
-                forResource: person.0, withExtension: "jpg", subdirectory: "artists"),
-                let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-              {
-                Image(decorative: image, scale: 1).resizable().scaledToFill().frame(
-                  width: 86, height: 86
-                ).clipShape(Circle())
-              }
+              ArtistPhoto(key: person.0).frame(width: 86, height: 86).clipShape(Circle())
               Text(person.1).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             }.frame(width: 98)
           }.buttonStyle(.plain)
         }
       }
-    }
+    }.sheet(item: $selected) { profile in PerformerSheet(artist: profile, select: select) }
   }
 }
 
@@ -649,7 +781,19 @@ struct PlayerPanel: View {
       switch tab {
       case 1: Picture(track: track)
       case 2: Words(track: track)
-      default: TrackCover(track: track).aspectRatio(1, contentMode: .fit).frame(maxWidth: 290)
+      default:
+        TrackCover(track: track).aspectRatio(1, contentMode: .fit).frame(maxWidth: 290)
+          #if os(iOS)
+            .simultaneousGesture(
+              DragGesture(minimumDistance: 20).onEnded { value in
+                let delta = value.translation
+                if library.queue.count > 1 && abs(delta.width) >= 64
+                  && abs(delta.width) > 1.7 * abs(delta.height)
+                {
+                  library.skip(delta.width < 0 ? 1 : -1)
+                }
+              })
+          #endif
       }
     }
   }

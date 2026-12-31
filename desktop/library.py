@@ -88,6 +88,33 @@ class Library:
             if kind != "Downloads" or self.file(t).is_file()
         ]
 
+    def picks(self, current=None):
+        recent = self.items("Recent")
+        played = {item.key for item in recent}
+        saved = {item.key: item for item in self.items("Downloads")}
+        favorites = {item.key: item for item in self.items("Favorites")}
+        affinity = {}
+        for item in [*recent[:24], *favorites.values()]:
+            key = item.artist.casefold().removesuffix(" - topic")
+            affinity[key] = affinity.get(key, 0) + 1
+        pool = {**saved, **favorites, **{t.key: t for t in self.items("Listen later")}}
+
+        def score(t):
+            artist = t.artist.casefold().removesuffix(" - topic")
+            return (
+                t.key not in played,
+                affinity.get(artist, 0),
+                t.key in saved,
+                t.key in favorites,
+            )
+
+        candidates = [
+            t
+            for t in pool.values()
+            if t != current and (t.key in saved or len(t.key) == 11)
+        ]
+        return sorted(candidates, key=score, reverse=True)[:6]
+
     def get(self, t, field):
         row = self.db.execute("SELECT * FROM audio WHERE key=?", (t.key,)).fetchone()
         return row[field] if row else 0

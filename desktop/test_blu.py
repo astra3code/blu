@@ -10,7 +10,7 @@ from threading import Event
 from unittest.mock import patch
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QListWidget
+from PySide6.QtWidgets import QApplication, QDialog, QListWidget, QToolButton
 
 from blu import Blu
 from connections import Cloud, Navidrome, cover_url, timed_text
@@ -151,6 +151,30 @@ class Desktop(unittest.TestCase):
             self.assertEqual(request.call_count, 1)
             self.assertTrue((w.art_root / (public.key + ".jpg")).exists())
         w.close()
+
+    def test_profile_and_local_picks(self):
+        window = Blu(self.root)
+        self.assertEqual(len(window.profiles), 6)
+        window.show()
+        with (
+            patch("blu.image_bytes", return_value=b""),
+            patch.object(window, "find") as find,
+        ):
+            window.portraits[0].click()
+            self.app.processEvents()
+            view = window.findChild(QDialog)
+            titles = view.findChildren(QToolButton)
+            self.assertEqual(len(titles), 6)
+            next(b for b in titles if b.text().startswith("Jeje")).click()
+            find.assert_called_once_with("Diamond Platnumz Jeje")
+        a = Track("abcdefgh123", "Favorite", "Artist")
+        b = Track("abcdefgh124", "Later", "Artist")
+        window.db.set(a, favorite=42, played=100)
+        window.db.set(b, later=32, favorite=33)
+        window.db.set(self.t, favorite=44)
+        self.assertEqual(window.db.picks(), [b, a])
+        self.assertEqual(window.db.picks(b), [a])
+        window.close()
 
     def test_offline(self):
         window = Blu(self.root)

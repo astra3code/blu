@@ -260,6 +260,10 @@ def cover_bytes(track, account):
     url = cover_url(track, account)
     if not url:
         return None
+    return image_bytes(url)
+
+
+def image_bytes(url):
     with build_opener(DirectOnly).open(check_url(url), timeout=6) as response:
         data = response.read(4194305)
         return data if len(data) <= 4194304 else None

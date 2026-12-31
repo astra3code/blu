@@ -12,6 +12,18 @@ import Foundation
     let data = try JSONEncoder().encode(Record(track: linked, favorite: true, status: "Saved"))
     let saved = try JSONDecoder().decode(Record.self, from: data)
     precondition(saved.favorite && saved.status == "Saved" && saved.track == linked)
+    let release = try JSONDecoder().decode(
+      ArtistProfile.Release.self,
+      from: Data(#"{"title":"Test","year":"2025","art":"https://example.com/cover.jpg"}"#.utf8))
+    precondition(release.title == "Test")
+    precondition(ArtistProfile.artist("Tems - Topic") == "tems")
+    let second = Track(id: "00000000001", title: "New", artist: "Artist")
+    let first = Record(track: linked, favorite: true, lastPlayed: Date())
+    let later = Record(track: second, later: true)
+    precondition(
+      ArtistProfile.picks([first, later], current: nil, saved: { _ in false }) == [second, linked])
+    precondition(
+      ArtistProfile.picks([first, later], current: linked.id, saved: { _ in false }) == [second])
     let lyrics = Lyric.parse("[offset:100]\n[00:01.20][00:03.045]A\n[00:02]B")
     precondition(lyrics.map(\.ms) == [1100, 1900, 2945])
     let session = try NativeServer(

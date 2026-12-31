@@ -205,4 +205,78 @@ public class NativeFeaturesTest {
     } catch (IOException expected) {
     }
   }
+
+  @Test
+  public void profilesAndEditorialPicks() {
+    List<Discovery.Artist> artists = Discovery.load(RuntimeEnvironment.getApplication());
+    assertEquals(6, artists.size());
+    int count = 0;
+    for (Discovery.Artist artist : artists) {
+      assertEquals(4, artist.tracks.size());
+      count += artist.albums.size();
+    }
+    assertEquals(17, count);
+    assertEquals("tems", Discovery.lookup(artists, "Tems - Topic").key);
+    assertNull(Discovery.lookup(artists, "Tems Tribute"));
+  }
+
+  @Test
+  public void recommendationsOnlyUsePlayableChoices() {
+    Track saved = Track.imported("My song", "Artist");
+    Track missing = Track.imported("Missing", "Artist");
+    Track a = new Track("aaaaaaaaaaa", "A", "Artist"), b = new Track("bbbbbbbbbbb", "B", "B");
+    List<Track> favorites = Arrays.asList(a, b, missing);
+    List<Track> later = Arrays.asList(b, a);
+    assertEquals(
+        Arrays.asList(saved, b),
+        Discovery.picks(
+            favorites,
+            later,
+            Collections.singletonList(b),
+            Collections.singletonList(saved),
+            a.id,
+            false));
+    assertEquals(
+        Collections.singletonList(saved),
+        Discovery.picks(favorites, later, later, Collections.singletonList(saved), "", true));
+  }
+
+  @Test
+  public void gesturesRespectDirection() {
+    assertEquals(1, PlayerGestures.action(-85, 12, false));
+    assertEquals(-1, PlayerGestures.action(80, 2, false));
+    assertEquals(0, PlayerGestures.action(30, 30, true));
+    assertEquals(0, PlayerGestures.action(65, 60, false));
+    assertEquals(2, PlayerGestures.action(2, 75, false));
+    assertEquals(2, PlayerGestures.action(2, -75, true));
+    assertEquals(0, PlayerGestures.action(2, -75, false));
+  }
+
+  @Test
+  public void equalizerPersistsAndNeverUsesGlobalMix() {
+    SoundProfile profile = new SoundProfile(Library.get(RuntimeEnvironment.getApplication()).prefs);
+    profile.attach(0);
+    profile.toggle(true);
+    profile.preset(1);
+    assertFalse(profile.applied());
+    assertEquals(
+        400, SoundProfile.level(profile.gains, Math.sqrt(60 * 250), (short) -900, (short) 900));
+    assertEquals(200, SoundProfile.level(profile.gains, 30, (short) -200, (short) 200));
+    profile.set(0, 12);
+    SoundProfile loaded = new SoundProfile(Library.get(RuntimeEnvironment.getApplication()).prefs);
+    assertTrue(loaded.enabled);
+    assertEquals(9, loaded.gains[0]);
+  }
+
+  @Test
+  public void timerCanBeReplacedAndCancelled() {
+    Playback service = Robolectric.buildService(Playback.class).create().get();
+    service.timer(30);
+    assertEquals(30L, service.remainingMinutes());
+    service.timer(15);
+    assertEquals(15L, service.remainingMinutes());
+    service.timer(0);
+    assertEquals(0L, service.remainingMinutes());
+    service.onDestroy();
+  }
 }

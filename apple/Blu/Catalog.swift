@@ -418,3 +418,51 @@ struct CloudPlan {
     }
   }
 }
+
+struct ArtistProfile: Decodable, Identifiable {
+  struct Release: Decodable {
+    let title, year: String
+    let art: URL
+  }
+  let key, name: String
+  let albums, tracks: [Release]
+  var id: String { key }
+
+  static let all: [ArtistProfile] = {
+    guard
+      let url = Bundle.main.url(
+        forResource: "catalog", withExtension: "json", subdirectory: "artists"),
+      let data = try? Data(contentsOf: url)
+    else { return [] }
+    return (try? JSONDecoder().decode([ArtistProfile].self, from: data)) ?? []
+  }()
+
+  static func artist(_ value: String) -> String {
+    value.lowercased().replacingOccurrences(
+      of: #"(\s*-\s*topic|vevo)$"#, with: "", options: .regularExpression
+    )
+    .trimmingCharacters(in: .whitespacesAndNewlines)
+  }
+
+  static func picks(_ entries: [Record], current: String?, saved: (Track) -> Bool) -> [Track] {
+    var affinity = [String: Int]()
+    for entry in entries where entry.favorite || entry.lastPlayed != nil {
+      affinity[artist(entry.track.artist), default: 0] += entry.favorite ? 4 : 1
+    }
+    var scored = [(track: Track, score: Int)]()
+    for entry in entries {
+      let t = entry.track
+      guard t.id != current else { continue }
+      let local = entry.file != nil && saved(t)
+      guard local || (t.isPublic && (entry.favorite || entry.later)) else { continue }
+      let fresh = entry.lastPlayed == nil ? 10 : 0
+      let score =
+        fresh + (local ? 3 : 0) + (entry.favorite ? 2 : 0)
+        + min(8, affinity[artist(t.artist), default: 0])
+      scored.append((t, score))
+    }
+    return scored.sorted { lhs, rhs in
+      lhs.score == rhs.score ? lhs.track.id < rhs.track.id : lhs.score > rhs.score
+    }.prefix(6).map { $0.track }
+  }
+}

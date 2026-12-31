@@ -161,6 +161,12 @@ final class Artwork {
   }
 
   static ImageView view(Context c, Track item) {
+    Bitmap cached = memory.get(item.id);
+    if (cached != null) {
+      Frame frame = new Frame(c);
+      frame.setImageBitmap(cached);
+      return frame;
+    }
     return new Frame(c) {
       boolean started;
 
@@ -187,33 +193,52 @@ final class Artwork {
     };
   }
 
+  static void releaseArt(String url, ImageView view) {
+    if (!url.startsWith("https://is1-ssl.mzstatic.com/image/thumb/")) return;
+    request(
+        url,
+        () -> fetch(url, false),
+        bitmap -> {
+          if (bitmap != null) {
+            view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            view.setImageBitmap(bitmap);
+          }
+        });
+  }
+
   static void request(Context context, Track item, Consumer<Bitmap> done) {
-    Bitmap cached = memory.get(item.id);
-    Long until = retry.get(item.id);
+    Context app = context.getApplicationContext();
+    request(item.id, () -> load(app, item), done);
+  }
+
+  private static void request(
+      String id, java.util.concurrent.Callable<Bitmap> source, Consumer<Bitmap> done) {
+    Bitmap cached = memory.get(id);
+    Long until = retry.get(id);
     if (cached != null || (until != null && until > SystemClock.elapsedRealtime())) {
       done.accept(cached);
       return;
     }
-    List<Consumer<Bitmap>> waiting = pending.get(item.id);
+    List<Consumer<Bitmap>> waiting = pending.get(id);
     if (waiting != null) {
       waiting.add(done);
       return;
     }
-    pending.put(item.id, new ArrayList<>(Collections.singletonList(done)));
-    Context c = context.getApplicationContext();
+    pending.put(id, new ArrayList<>(Collections.singletonList(done)));
+
     workers.execute(
         () -> {
           Bitmap loaded = null;
           try {
-            loaded = load(c, item);
+            loaded = source.call();
           } catch (Exception ignored) {
           }
           Bitmap result = loaded;
           ui.post(
               () -> {
-                if (result != null) memory.put(item.id, result);
-                else retry.put(item.id, SystemClock.elapsedRealtime() + 30000);
-                for (Consumer<Bitmap> callback : pending.remove(item.id)) callback.accept(result);
+                if (result != null) memory.put(id, result);
+                else retry.put(id, SystemClock.elapsedRealtime() + 30000);
+                for (Consumer<Bitmap> callback : pending.remove(id)) callback.accept(result);
               });
         });
   }

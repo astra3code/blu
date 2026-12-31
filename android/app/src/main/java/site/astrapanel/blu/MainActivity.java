@@ -34,6 +34,9 @@ public final class MainActivity extends Activity implements Icons {
   private Bitmap sheet;
   private Typeface icons;
   private Library db;
+  private List<Discovery.Artist> profiles;
+  private Dialog overlay;
+  private int wash;
   private Playback player;
   private LinearLayout root, body, bar;
   private ScrollView scroll;
@@ -78,6 +81,7 @@ public final class MainActivity extends Activity implements Icons {
                   view.animate().alpha(0f).setDuration(240).withEndAction(view::remove).start());
     }
     db = Library.get(this);
+    profiles = Discovery.load(this);
     icons = Typeface.createFromAsset(getAssets(), "remixicon.ttf");
     try (InputStream stream = getAssets().open("covers.webp")) {
       sheet = BitmapFactory.decodeStream(stream);
@@ -150,6 +154,7 @@ public final class MainActivity extends Activity implements Icons {
   protected void onDestroy() {
     if (player != null) player.listener = null;
     unbindService(connection);
+    if (overlay != null) overlay.dismiss();
     io.shutdownNow();
     super.onDestroy();
   }
@@ -194,8 +199,14 @@ public final class MainActivity extends Activity implements Icons {
   private void go(int nextPage) {
     getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
     if (page != now && page != settings && page != queue) last = page;
+    boolean animate = page == now || nextPage == now;
     page = nextPage;
     draw();
+    if (animate && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+      scroll.setAlpha(.68f);
+      scroll.setTranslationY(dp(page == now ? 24 : -12));
+      scroll.animate().translationY(0).alpha(1).setDuration(220).start();
+    }
   }
 
   private int dp(int n) {
@@ -304,7 +315,7 @@ public final class MainActivity extends Activity implements Icons {
   private ImageView cover(Track t, int size) {
     ImageView view = Artwork.view(this, t);
     view.setLayoutParams(new LayoutParams(dp(size), dp(size)));
-    view.setImageResource(R.drawable.blu);
+    if (view.getDrawable() == null) view.setImageResource(R.drawable.blu);
     view.setScaleType(ImageView.ScaleType.CENTER_CROP);
     round(view, PANEL, size > 100 ? 20 : 11);
     return view;
@@ -326,6 +337,31 @@ public final class MainActivity extends Activity implements Icons {
   };
   private static final String[] PHOTOS = {"diamond", "tems", "alikiba", "ayra", "nandy", "burna"};
 
+  private ImageView portrait(int i, int size) {
+    ImageView portrait = new Artwork.Frame(this);
+    int key = 100 + i;
+    if (!tiles.containsKey(key)) {
+      try (InputStream in = getAssets().open("artists/" + PHOTOS[i] + ".jpg")) {
+        tiles.put(key, BitmapFactory.decodeStream(in));
+      } catch (IOException ignored) {
+      }
+    }
+    Bitmap photo = tiles.get(key);
+    portrait.setImageBitmap(photo);
+    if (photo != null) {
+      float zoom = (float) dp(size) / Math.min(photo.getWidth(), photo.getHeight());
+      Matrix focus = new Matrix();
+      focus.setScale(zoom, zoom);
+      focus.postTranslate(
+          (dp(size) - photo.getWidth() * zoom) * 0.5f,
+          (dp(size) - photo.getHeight() * zoom) * 0.28f);
+      portrait.setScaleType(ImageView.ScaleType.MATRIX);
+      portrait.setImageMatrix(focus);
+    }
+    round(portrait, PANEL, size / 2 + 1);
+    return portrait;
+  }
+
   private void portraits() {
     heading(artists);
     LinearLayout cards = strip();
@@ -336,27 +372,7 @@ public final class MainActivity extends Activity implements Icons {
       LinearLayout card = column();
       card.setGravity(Gravity.CENTER_HORIZONTAL);
       card.setPadding(0, 0, dp(12), 0);
-      ImageView portrait = new Artwork.Frame(this);
-      int key = 100 + i;
-      if (!tiles.containsKey(key)) {
-        try (InputStream in = getAssets().open("artists/" + PHOTOS[i] + ".jpg")) {
-          tiles.put(key, BitmapFactory.decodeStream(in));
-        } catch (IOException ignored) {
-        }
-      }
-      Bitmap photo = tiles.get(key);
-      portrait.setImageBitmap(photo);
-      if (photo != null) {
-        float zoom = (float) dp(size) / Math.min(photo.getWidth(), photo.getHeight());
-        Matrix focus = new Matrix();
-        focus.setScale(zoom, zoom);
-        focus.postTranslate(
-            (dp(size) - photo.getWidth() * zoom) * 0.5f,
-            (dp(size) - photo.getHeight() * zoom) * 0.28f);
-        portrait.setScaleType(ImageView.ScaleType.MATRIX);
-        portrait.setImageMatrix(focus);
-      }
-      round(portrait, PANEL, size / 2 + 1);
+      ImageView portrait = portrait(i, size);
       card.addView(portrait, dp(size), dp(size));
       space(card, 8);
       TextView label = text(artist, 13, INK);
@@ -365,7 +381,7 @@ public final class MainActivity extends Activity implements Icons {
       card.addView(label, dp(size + 5), WRAP_CONTENT);
       card.setFocusable(true);
       card.setContentDescription(artist);
-      card.setOnClickListener(v -> find(artist));
+      card.setOnClickListener(v -> openProfile(artist));
       cards.addView(card);
     }
   }
@@ -374,7 +390,11 @@ public final class MainActivity extends Activity implements Icons {
     if (!db.prefs.getBoolean("history", true)) return;
     List<Track> played = db.collection("played");
     if (played.isEmpty()) return;
-    heading(recent);
+    shelf(recent, played);
+  }
+
+  private void shelf(int label, List<Track> played) {
+    heading(label);
     LinearLayout cards = strip();
     List<Track> items = new ArrayList<>(played.subList(0, Math.min(played.size(), 8)));
     int size =
@@ -442,6 +462,7 @@ public final class MainActivity extends Activity implements Icons {
       go(last);
       return;
     }
+    if (page == now && seeking) return;
     if (page == now || page == queue) refresh();
     else mini();
   }
@@ -454,11 +475,24 @@ public final class MainActivity extends Activity implements Icons {
     seeking = false;
     boolean full = page == now && player != null && player.track != null;
     if (page == now && player != null && player.track == null) page = last;
-    if (full)
-      root.setBackground(
-          new GradientDrawable(
-              GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xff78515e, 0xff35282e, BG}));
-    else root.setBackgroundColor(BG);
+    if (full) {
+      int shade = db.prefs.getBoolean("tint", true) ? player.shade() : Ambient.DEFAULT;
+      if (wash != shade) {
+        if (wash != 0 && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+          android.graphics.drawable.TransitionDrawable fade =
+              new android.graphics.drawable.TransitionDrawable(
+                  new android.graphics.drawable.Drawable[] {
+                    Ambient.background(wash), Ambient.background(shade)
+                  });
+          root.setBackground(fade);
+          fade.startTransition(350);
+        } else root.setBackground(Ambient.background(shade));
+        wash = shade;
+      }
+    } else {
+      root.setBackgroundColor(BG);
+      wash = 0;
+    }
     scroll = new ScrollView(this);
     scroll.setVerticalScrollBarEnabled(false);
     body = column();
@@ -612,6 +646,19 @@ public final class MainActivity extends Activity implements Icons {
     field.setFocusable(true);
     field.setOnClickListener(v -> go(search));
     body.addView(field);
+    if (db.prefs.getBoolean("personalized", true)) {
+      List<Track> mix =
+          Discovery.picks(
+              db.collection("favorite"),
+              db.collection("later"),
+              db.prefs.getBoolean("history", true)
+                  ? db.collection("played")
+                  : Collections.emptyList(),
+              db.saved(),
+              player != null && player.track != null ? player.track.id : "",
+              !Catalog.online(this));
+      if (!mix.isEmpty()) shelf(for_you, mix);
+    }
     recentlyPlayed();
     if (!Catalog.online(this)) {
       space(body, 14);
@@ -940,6 +987,10 @@ public final class MainActivity extends Activity implements Icons {
     boolean kept = db.audio(t).exists();
     List<String> choices = new ArrayList<>();
     List<Runnable> actions = new ArrayList<>();
+    if (!privateSearch && t.publicTrack() && Discovery.lookup(profiles, t.artist) != null) {
+      choices.add(s(artist_page));
+      actions.add(() -> openProfile(t.artist));
+    }
     choices.add(s(kept ? remove : save));
     actions.add(
         () -> {
@@ -1259,6 +1310,9 @@ public final class MainActivity extends Activity implements Icons {
               }));
     }
     heading(playback);
+    body.addView(button(s(sound), false, this::soundPanel));
+    preference(personalize, "personalized");
+    preference(art_tint, "tint");
     Switch historySwitch = new Switch(this);
     historySwitch.setText(remember);
     historySwitch.setTextColor(INK);
@@ -1307,6 +1361,317 @@ public final class MainActivity extends Activity implements Icons {
     body.addView(button(s(photos), false, this::credits));
   }
 
+  private void swipeTrack(int direction) {
+    if (player != null && player.queue().size() > 1) player.skip(direction);
+  }
+
+  private void preference(int label, String key) {
+    Switch opt = new Switch(this);
+    opt.setText(label);
+    opt.setTextColor(INK);
+    opt.setMinHeight(dp(54));
+    opt.setChecked(db.prefs.getBoolean(key, true));
+    opt.setOnCheckedChangeListener((v, on) -> db.prefs.edit().putBoolean(key, on).apply());
+    body.addView(opt);
+  }
+
+  private Dialog panel(LinearLayout content, String label, int color) {
+    if (overlay != null) overlay.dismiss();
+    Dialog window = new Dialog(this, android.R.style.Theme_Material_NoActionBar);
+    overlay = window;
+    window.setTitle(label);
+    ScrollView wrapper = new ScrollView(this);
+    wrapper.setFitsSystemWindows(true);
+    wrapper.setBackground(Ambient.background(color));
+    int width = getResources().getConfiguration().screenWidthDp;
+    pad(content, Math.max(18, (width - 560) / 2), 20);
+    LinearLayout top = row();
+    top.addView(icon(ARROW, back, window::dismiss));
+    TextView header = text(label, 21, INK);
+    pad(header, 6, 0);
+    top.addView(header, flex());
+    content.addView(top);
+    space(content, 18);
+    wrapper.addView(content);
+    window.setContentView(wrapper);
+    window.setOnDismissListener(
+        d -> {
+          if (overlay == window) overlay = null;
+        });
+    return window;
+  }
+
+  private void sectionTitle(LinearLayout parent, int label) {
+    space(parent, 22);
+    parent.addView(text(s(label), 19, INK));
+    space(parent, 10);
+  }
+
+  private void openProfile(String name) {
+    Discovery.Artist artist = Discovery.lookup(profiles, name);
+    if (privateSearch || artist == null) {
+      find(name);
+      return;
+    }
+    int index = Arrays.asList(PHOTOS).indexOf(artist.key);
+    if (index < 0) {
+      find(artist.name);
+      return;
+    }
+    boolean online = Catalog.online(this);
+    LinearLayout content = column();
+    Dialog window = panel(content, s(artists), Ambient.color(tiles.get(100 + index)));
+    LinearLayout identity = row();
+    identity.addView(portrait(index, 92), dp(92), dp(92));
+    LinearLayout bio = column();
+    pad(bio, 14, 0);
+    bio.addView(text(artist.name, 24, INK));
+    space(bio, 7);
+    if (online)
+      bio.addView(
+          button(
+              s(artist_find),
+              true,
+              () -> {
+                window.dismiss();
+                find(artist.name);
+              }));
+    else bio.addView(text(s(offline_picks), 14, MUTED));
+    identity.addView(bio, flex());
+    content.addView(identity);
+    List<Track> mine = Discovery.collection(db);
+    mine.removeIf(
+        t ->
+            Discovery.lookup(profiles, t.artist) != artist
+                || ((!online || !t.publicTrack()) && !db.audio(t).isFile()));
+    if (!mine.isEmpty()) {
+      sectionTitle(content, from_library);
+      for (int i = 0; i < Math.min(mine.size(), 5); i++) {
+        int n = i;
+        Track t = mine.get(i);
+        LinearLayout local = row();
+        pad(local, 0, 6);
+        local.addView(cover(t, 46));
+        local.addView(meta(t.title, t.artist), flex());
+        local.addView(
+            icon(
+                PLAY,
+                play,
+                () -> {
+                  window.dismiss();
+                  start(mine, n);
+                }));
+        local.setOnClickListener(
+            v -> {
+              window.dismiss();
+              start(mine, n);
+            });
+        content.addView(local);
+      }
+    }
+    sectionTitle(content, artist_albums);
+    LinearLayout albums = row();
+    albums.setGravity(Gravity.TOP);
+    content.addView(albums);
+    int size =
+        Math.min(
+            148,
+            (Math.min(600, getResources().getConfiguration().screenWidthDp) - 60)
+                / artist.albums.size());
+    for (Discovery.Release r : artist.albums) {
+      LinearLayout card = column();
+      ImageView art = portrait(index, size);
+      round(art, PANEL, 14);
+      card.addView(art, dp(size), dp(size));
+      space(card, 8);
+      TextView title = text(r.title, 15, INK);
+      title.setMaxLines(2);
+      card.addView(title);
+      card.addView(text(r.year, 13, MUTED));
+      if (online) {
+        Artwork.releaseArt(r.art, art);
+        card.setOnClickListener(
+            v -> {
+              window.dismiss();
+              find(artist.name + " " + r.title);
+            });
+      }
+      albums.addView(card, flex());
+    }
+    sectionTitle(content, artist_tracks);
+    if (online) {
+      content.addView(text(s(catalog_note), 13, MUTED));
+      space(content, 6);
+    }
+    for (Discovery.Release r : artist.tracks) {
+      LinearLayout entry = row();
+      pad(entry, 0, 6);
+      ImageView art = portrait(index, 50);
+      round(art, PANEL, 10);
+      entry.addView(art, dp(50), dp(50));
+      entry.addView(meta(r.title, r.year), flex());
+      if (online) {
+        Artwork.releaseArt(r.art, art);
+        Runnable open =
+            () -> {
+              window.dismiss();
+              find(artist.name + " " + r.title);
+            };
+        entry.addView(icon(SEARCH, search, open));
+        entry.setOnClickListener(v -> open.run());
+      }
+      content.addView(entry);
+    }
+    window.show();
+  }
+
+  private LinearLayout chips(LinearLayout content) {
+    HorizontalScrollView strip = new HorizontalScrollView(this);
+    strip.setHorizontalScrollBarEnabled(false);
+    LinearLayout buttons = row();
+    strip.addView(buttons);
+    content.addView(strip);
+    return buttons;
+  }
+
+  private void soundPanel() {
+    if (player == null) {
+      toast(failed);
+      return;
+    }
+    Playback source = player;
+    SoundProfile p = source.profile;
+    LinearLayout content = column();
+    Dialog dialog = panel(content, s(sound), 0xff533441);
+    Switch enabled = new Switch(this);
+    enabled.setText(equalizer);
+    enabled.setTextColor(INK);
+    enabled.setTextSize(20);
+    enabled.setMinHeight(dp(48));
+    enabled.setChecked(p.enabled);
+    content.addView(enabled);
+    TextView status = text("", 14, MUTED);
+    content.addView(status);
+    space(content, 18);
+    LinearLayout presets = chips(content);
+    int[] names = {flat, bass, vocal, bright};
+    TextView[] tabs = new TextView[names.length];
+    SeekBar[] bars = new SeekBar[p.gains.length];
+    TextView[] levels = new TextView[bars.length];
+    Runnable sync =
+        () -> {
+          status.setText(
+              !p.enabled ? eq_off : p.unavailable ? eq_missing : p.applied() ? eq_ready : eq_wait);
+          for (int i = 0; i < tabs.length; i++) {
+            boolean selected = Arrays.equals(SoundProfile.PRESETS[i], p.gains);
+            round(tabs[i], selected ? ROSE : PANEL, 26);
+            tabs[i].setTextColor(selected ? BG : INK);
+          }
+          for (int i = 0; i < bars.length; i++) {
+            int db = p.gains[i];
+            levels[i].setText((db > 0 ? "+" : "") + db + " dB");
+            if (bars[i].getProgress() != db + 9) bars[i].setProgress(db + 9);
+          }
+        };
+    for (int i = 0; i < names.length; i++) {
+      int n = i;
+      tabs[i] =
+          button(
+              s(names[i]),
+              false,
+              () -> {
+                p.preset(n);
+                enabled.setChecked(true);
+                sync.run();
+              });
+      presets.addView(tabs[i]);
+      presets.addView(new Space(this), dp(6), 1);
+    }
+    space(content, 12);
+    for (int i = 0; i < bars.length; i++) {
+      int n = i, hz = SoundProfile.HZ[i];
+      String frequency = hz >= 1000 ? hz / 1000 + " kHz" : hz + " Hz";
+      LinearLayout band = row();
+      band.addView(text(frequency, 14, INK), dp(62), WRAP_CONTENT);
+      SeekBar slider = bars[i] = new SeekBar(this);
+      slider.setMax(18);
+      slider.setProgressTintList(android.content.res.ColorStateList.valueOf(ROSE));
+      slider.setThumbTintList(android.content.res.ColorStateList.valueOf(ROSE));
+      slider.setContentDescription(frequency);
+      slider.setOnSeekBarChangeListener(
+          new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar bar) {}
+
+            public void onStopTrackingTouch(SeekBar bar) {}
+
+            public void onProgressChanged(SeekBar bar, int value, boolean user) {
+              if (user) {
+                p.set(n, value - 9);
+                enabled.setChecked(true);
+                sync.run();
+              }
+            }
+          });
+      band.addView(slider, new LayoutParams(0, dp(52), 1));
+      levels[i] = text("", 14, INK);
+      levels[i].setGravity(Gravity.END);
+      band.addView(levels[i], dp(58), WRAP_CONTENT);
+      content.addView(band);
+    }
+    enabled.setOnCheckedChangeListener(
+        (v, on) -> {
+          p.toggle(on);
+          sync.run();
+        });
+    sync.run();
+    sectionTitle(content, sleep_timer);
+    TextView remaining = text("", 15, ROSE);
+    content.addView(remaining);
+    space(content, 12);
+    LinearLayout timers = chips(content);
+    Runnable update =
+        () -> {
+          long mins = source.remainingMinutes();
+          remaining.setText(
+              source.track == null
+                  ? s(start_timer)
+                  : mins == 0 ? s(no_timer) : getString(pause_in, mins));
+          for (int i = 0; i < timers.getChildCount(); i++) {
+            View child = timers.getChildAt(i);
+            child.setEnabled(source.track != null);
+            child.setAlpha(source.track != null ? 1 : .5f);
+          }
+        };
+    for (int mins : new int[] {15, 30, 60, 0}) {
+      timers.addView(
+          button(
+              mins == 0 ? s(off) : getString(minutes, mins),
+              false,
+              () -> {
+                if (source.track != null && player == source) source.timer(mins);
+                update.run();
+              }));
+      timers.addView(new Space(this), dp(6), 1);
+    }
+    update.run();
+    dialog.setOnDismissListener(
+        d -> {
+          if (overlay == dialog) overlay = null;
+          if (!isDestroyed() && page == now && player != null) refresh();
+        });
+    dialog.show();
+    main.postDelayed(
+        new Runnable() {
+          public void run() {
+            if (!dialog.isShowing()) return;
+            update.run();
+            sync.run();
+            main.postDelayed(this, 2000);
+          }
+        },
+        2000);
+  }
+
   private void toggle() {
     if (player.active()) player.pause();
     else player.play();
@@ -1325,6 +1690,7 @@ public final class MainActivity extends Activity implements Icons {
     box.addView(icon(player.active() ? PAUSE : PLAY, player.active() ? pause : play, this::toggle));
     box.addView(icon(NEXT, next, () -> player.skip(1)));
     box.setOnClickListener(v -> go(now));
+    box.setOnTouchListener(new PlayerGestures(this::swipeTrack, () -> go(now), true));
     pad(bar, 10, 4);
     bar.addView(box);
   }
@@ -1335,6 +1701,9 @@ public final class MainActivity extends Activity implements Icons {
     int height = getResources().getConfiguration().screenHeightDp;
     int size = Math.max(136, Math.min(380, Math.min(width - 82, height - 430)));
     ImageView cover = cover(t, size);
+    cover.setContentDescription(t.title + ". " + s(player_hint));
+    cover.setOnClickListener(v -> actions(t));
+    cover.setOnTouchListener(new PlayerGestures(this::swipeTrack, this::back, false));
     LinearLayout center = row();
     center.setGravity(Gravity.CENTER);
     center.addView(cover);
@@ -1348,6 +1717,11 @@ public final class MainActivity extends Activity implements Icons {
     space(title, 5);
     TextView artist = text(t.artist, 15, MUTED);
     artist.setMaxLines(1);
+    if (!privateSearch && t.publicTrack() && Discovery.lookup(profiles, t.artist) != null) {
+      artist.setTextColor(ROSE);
+      title.setOnClickListener(v -> openProfile(t.artist));
+      title.setContentDescription(t.title + " · " + t.artist + " · " + s(artist_page));
+    }
     title.addView(artist);
     line.addView(title, flex());
     boolean fav = db.marked(t, "favorite");
@@ -1392,6 +1766,9 @@ public final class MainActivity extends Activity implements Icons {
     space(body, 12);
     LinearLayout controls = row();
     controls.setGravity(Gravity.CENTER);
+    TextView equal = icon("\uEC9D", equalizer, this::soundPanel);
+    if (player.profile.enabled && !player.profile.unavailable) equal.setTextColor(ROSE);
+    controls.addView(equal, flex());
     controls.addView(icon(PREV, previous, () -> player.skip(-1)), flex());
     TextView action =
         icon(player.active() ? PAUSE : PLAY, player.active() ? pause : play, this::toggle);
@@ -1400,6 +1777,9 @@ public final class MainActivity extends Activity implements Icons {
     round(action, INK, 40);
     controls.addView(action, dp(70), dp(70));
     controls.addView(icon(NEXT, next, () -> player.skip(1)), flex());
+    TextView moon = icon("\uEF75", sleep_timer, this::soundPanel);
+    if (player.remainingMinutes() > 0) moon.setTextColor(ROSE);
+    controls.addView(moon, flex());
     body.addView(controls);
     space(body, 20);
     LinearLayout actions = row();

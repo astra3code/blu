@@ -1,0 +1,255 @@
+[
+  {
+    "key": "diamond",
+    "name": "Diamond Platnumz",
+    "albums": [
+      {
+        "title": "First Of All",
+        "year": "2022",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/a0/29/ad/a029ad21-d4cd-090a-cf58-7515f53cdb21/190296200175.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Lala Salama",
+        "year": "2013",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/02/b2/06/02b206d4-a0f1-e9e1-8c15-c189e98ba9a0/190296599149.jpg/100x100bb.jpg"
+      }
+    ],
+    "tracks": [
+      {
+        "title": "Jeje",
+        "year": "2020",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/01/9e/d3/019ed3a9-b39c-ea1e-d09f-b441a5e187b1/602508842917.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Mtasubiri (feat. Zuchu)",
+        "year": "2022",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/a0/29/ad/a029ad21-d4cd-090a-cf58-7515f53cdb21/190296200175.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "African Beauty (feat. Omarion)",
+        "year": "2018",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/62/42/7a/62427a3f-f84a-43b0-6ebe-3c58f6b0d638/602567319672.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Waka (feat. Rick Ross)",
+        "year": "2017",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music116/v4/18/57/be/1857be18-7e13-1ce5-3dff-7f549f9d3127/602567271741.jpg/100x100bb.jpg"
+      }
+    ]
+  },
+  {
+    "key": "tems",
+    "name": "Tems",
+    "albums": [
+      {
+        "title": "Love Is A Kingdom",
+        "year": "2025",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/c3/59/9a/c3599a96-fb7c-d4f3-c9ce-664128e4e94c/196873703305.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Born in the Wild",
+        "year": "2024",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/11/d4/91/11d4914d-4d97-91e8-e9db-690e0951f11c/196871994477.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "For Broken Ears",
+        "year": "2020",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/c6/4d/ed/c64ded15-9cd9-4bd7-a3ea-051178b2427d/195497234301.jpg/100x100bb.jpg"
+      }
+    ],
+    "tracks": [
+      {
+        "title": "Free Mind",
+        "year": "2020",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/c6/4d/ed/c64ded15-9cd9-4bd7-a3ea-051178b2427d/195497234301.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Love Me JeJe",
+        "year": "2024",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/e5/a2/55/e5a255b3-f83e-f67a-e20f-23962b18dc3a/196871994545.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Me & U",
+        "year": "2023",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/f8/21/8a/f8218a85-c9a5-e611-3187-62ee68447ca7/196871461238.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Higher",
+        "year": "2020",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/c6/4d/ed/c64ded15-9cd9-4bd7-a3ea-051178b2427d/195497234301.jpg/100x100bb.jpg"
+      }
+    ]
+  },
+  {
+    "key": "alikiba",
+    "name": "Alikiba",
+    "albums": [
+      {
+        "title": "ONLY ONE KING",
+        "year": "2021",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/2e/df/2a/2edf2ae8-f3c4-af64-b319-5facb50660b1/190296453045_Cover.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Cinderella",
+        "year": "2006",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/54/b0/ec/54b0ec8a-c208-2e94-1bfc-af6a39138fac/196164074053_cover.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Ali K 4Real",
+        "year": "2009",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/3c/36/6e/3c366ef4-f421-998a-1447-7b875a2c6331/196054245143_cover.jpg/100x100bb.jpg"
+      }
+    ],
+    "tracks": [
+      {
+        "title": "Aje",
+        "year": "2016",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/ec/01/71/ec01715e-0fd0-58b3-2a73-405c685b0496/886445946277.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Mwana",
+        "year": "2014",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/7b/e4/32/7be43295-0284-1983-9693-eb2ccbd929e9/190296774379.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Seduce Me",
+        "year": "2017",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music124/v4/7d/c2/84/7dc28403-0439-98ce-12eb-cf4001d17fd4/886446692098.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Salute (feat. Rudeboy)",
+        "year": "2021",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/e3/3a/be/e33abe0e-29c1-fbb0-748f-5ff007d6852b/190296453045.jpg/100x100bb.jpg"
+      }
+    ]
+  },
+  {
+    "key": "ayra",
+    "name": "Ayra Starr",
+    "albums": [
+      {
+        "title": "The Year I Turned 21",
+        "year": "2024",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/44/b2/de/44b2de15-4e05-77d8-14f3-ec5387ea24ec/24UMGIM51453.rgb.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "19 & Dangerous",
+        "year": "2021",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/c3/e9/46/c3e94624-d24c-3f85-4821-2609714e597b/26UMGIM96820.rgb.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Ayra Starr - EP",
+        "year": "2021",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music115/v4/43/71/15/4371155b-d345-d342-0f5a-f17c683d19d0/748926876179_cover.jpg/100x100bb.jpg"
+      }
+    ],
+    "tracks": [
+      {
+        "title": "Rush",
+        "year": "2022",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/92/93/c1/9293c1af-2881-bcb7-439f-99a516e5d715/5059449090122.png/100x100bb.jpg"
+      },
+      {
+        "title": "Commas",
+        "year": "2024",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/fa/d4/c4/fad4c4ce-2b3f-0304-8965-3c618987824e/24UMGIM51453.rgb.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Bloody Samaritan",
+        "year": "2021",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/4d/ec/41/4dec41e8-4001-6c79-2e46-306a247e0304/26UM1IM02816.rgb.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Bad Vibes",
+        "year": "2024",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/fa/d4/c4/fad4c4ce-2b3f-0304-8965-3c618987824e/24UMGIM51453.rgb.jpg/100x100bb.jpg"
+      }
+    ]
+  },
+  {
+    "key": "nandy",
+    "name": "Nandy",
+    "albums": [
+      {
+        "title": "Maturity EP",
+        "year": "2022",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/02/45/85/02458514-50a7-cc30-1078-b8f06f68e84f/709401285886_cover.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Taste - EP",
+        "year": "2021",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/2c/1f/a3/2c1fa394-248d-c92e-f409-4af20a947638/720665640938_cover.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "The African Princess",
+        "year": "2018",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/94/1d/81/941d81bb-77a0-aed7-647a-781f5a3da629/0.jpg/100x100bb.jpg"
+      }
+    ],
+    "tracks": [
+      {
+        "title": "Leo Leo (feat. Koffi Olomide)",
+        "year": "2021",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music114/v4/61/da/9e/61da9e32-b395-d722-25d0-98d0e557e9eb/720665611471_cover.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Yuda",
+        "year": "2021",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/2c/1f/a3/2c1fa394-248d-c92e-f409-4af20a947638/720665640938_cover.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Wahala",
+        "year": "2024",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/08/ae/af/08aeaf78-2f28-09d0-42f7-1dd0fa0d9dd2/5054197978098.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Sweety (feat. Jux)",
+        "year": "2025",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/75/c8/c0/75c8c0a8-5999-2b66-d00e-336efa87832f/823375566434_Cover.jpg/100x100bb.jpg"
+      }
+    ]
+  },
+  {
+    "key": "burna",
+    "name": "Burna Boy",
+    "albums": [
+      {
+        "title": "No Sign Of Weakness",
+        "year": "2025",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/e4/78/2a/e4782aff-c080-8318-1bbb-45a6eeb2ad30/075679623539_cover.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Love, Damini",
+        "year": "2022",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/f7/99/15/f799151f-f3d3-ed8d-042a-92026cb8880e/194690848742_cover.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "African Giant",
+        "year": "2019",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music221/v4/a4/44/8e/a4448eaf-06fe-cb01-ae51-8a3d30b07e80/888915949863_cover.jpg/100x100bb.jpg"
+      }
+    ],
+    "tracks": [
+      {
+        "title": "Alone",
+        "year": "2022",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music112/v4/e9/a0/16/e9a016aa-a82f-8e67-50b2-f1101e0be964/22UM1IM30248.rgb.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Soke",
+        "year": "2015",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/3d/53/c9/3d53c995-00ef-73bf-29cc-60c3c4c4228f/Burna_Boy_-_On_A_Spaceship.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "Don't Let Me Drown",
+        "year": "2025",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music211/v4/a6/91/da/a691dac7-4cb7-82f5-0eda-e37b96f63f55/075679610720.jpg/100x100bb.jpg"
+      },
+      {
+        "title": "JA ARA E",
+        "year": "2019",
+        "art": "https://is1-ssl.mzstatic.com/image/thumb/Music125/v4/aa/20/73/aa207387-444f-b04d-9b7e-7ea6c687c15e/886447863329.jpg/100x100bb.jpg"
+      }
+    ]
+  }
+]

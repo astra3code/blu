@@ -1,5 +1,6 @@
 """Blu desktop. Native Qt widgets, media playback and file dialogs."""
 
+import json
 import sys
 import time
 from bisect import bisect_right
@@ -52,8 +53,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
-from connections import Cloud, Navidrome, cover_bytes, timed_text, video
+from connections import Cloud, Navidrome, cover_bytes, image_bytes, timed_text, video
 from library import Library, Track, check_url, search, stream, transfer
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -179,6 +181,16 @@ class Blu(QMainWindow):
         self.pool = ThreadPoolExecutor(4)
         self.art_pool = ThreadPoolExecutor(3)
         self.requests = set()
+        self.catalog_images = {}
+        try:
+            self.profiles = {
+                a["key"]: a
+                for a in json.loads(
+                    (ROOT / "public/artists/catalog.json").read_text(encoding="utf-8")
+                )
+            }
+        except (OSError, ValueError, KeyError):
+            self.profiles = {}
         self.art_root = self.db.root / "covers"
         self.art_root.mkdir(exist_ok=True)
         self.splash = None
@@ -377,6 +389,21 @@ class Blu(QMainWindow):
         self.present_cover(track, QPixmap.fromImage(pixels))
 
     def present_cover(self, track, picture):
+        if track == self.current and not picture.isNull():
+            shade = (
+                picture.toImage()
+                .scaled(1, 1, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+                .pixelColor(0, 0)
+            )
+            hue = shade.hsvHue()
+            if 180 <= hue <= 260 or shade.hsvSaturation() < 28:
+                hue = 338
+            shade.setHsv(hue, 91, 82)
+            self.bottom.setStyleSheet(
+                "QWidget#player{background:qlineargradient(x1:0,y1:0,x2:1,y2:0,stop:0 "
+                + shade.name()
+                + ",stop:0.8 #242326);}"
+            )
         for label in self.findChildren(Cover):
             if label.track == track:
                 label.setPixmap(crop(picture, label.side))
@@ -422,6 +449,114 @@ class Blu(QMainWindow):
 
         self.run(fetch, ready, self.art_pool)
 
+    def artist_profile(self, key, name):
+        profile = self.profiles.get(key)
+        if not profile or self.sources.currentIndex() != 0:
+            self.find(name)
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(name)
+        dialog.setAttribute(Qt.WA_DeleteOnClose)
+        dialog.resize(585, 655)
+        outer = QVBoxLayout(dialog)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        outer.addWidget(scroll)
+        body = QWidget()
+        scroll.setWidget(body)
+        content = QVBoxLayout(body)
+        content.setContentsMargins(16, 16, 16, 16)
+        head = panel(content, True)
+        photo = QPixmap(str(ROOT / "public/artists" / (key + ".jpg")))
+        face = label("")
+        face.setPixmap(crop(photo, 86, True))
+        head.addWidget(face)
+        identity = panel(head, stretch=1)
+        identity.addWidget(label(name, "section"))
+
+        def search_for(title):
+            dialog.accept()
+            self.find((name + " " + title).strip())
+
+        identity.addWidget(button("Search artist", lambda: search_for(""), "cta"))
+
+        def choose(n):
+            dialog.accept()
+            self.start(matches, n)
+
+        matches = [
+            t
+            for t in self.db.items("Downloads")
+            if t.artist.casefold().removesuffix(" - topic") == name.casefold()
+        ]
+        if matches:
+            content.addWidget(label("On device", "section"))
+            for index, t in enumerate(matches[:5]):
+                content.addWidget(
+                    button("Play   ·   " + t.title[:48], lambda n=index: choose(n))
+                )
+
+        def release(row, album):
+            b = QToolButton()
+            b.setToolButtonStyle(
+                Qt.ToolButtonTextUnderIcon if album else Qt.ToolButtonTextBesideIcon
+            )
+            b.setCursor(Qt.PointingHandCursor)
+            b.setStyleSheet("QToolButton{padding:5px;font-size:13px;}")
+            title = row["title"]
+            b.setToolTip(title)
+            b.setText(
+                (
+                    b.fontMetrics().elidedText(
+                        title, Qt.ElideRight, 142 if album else 345
+                    )
+                    + ("\n" if album else "   ·   ")
+                    + row["year"]
+                ).replace("&", "&&")
+            )
+            size = 126 if album else 44
+            b.setIconSize(QSize(size, size))
+            b.clicked.connect(lambda checked=False: search_for(title))
+            url = row["art"]
+
+            def present(picture):
+                if isValid(b):
+                    b.setIcon(QIcon(crop(picture, 2 * size)))
+
+            if url in self.catalog_images:
+                present(self.catalog_images[url])
+            else:
+                present(photo)
+
+                def ready(image, error):
+                    if not error and image is not None and not image.isNull():
+                        self.catalog_images[url] = QPixmap.fromImage(image)
+                        present(self.catalog_images[url])
+
+                if url.startswith("https://is1-ssl.mzstatic.com/image/thumb/"):
+                    self.run(
+                        lambda stop: QImage.fromData(image_bytes(url) or b""),
+                        ready,
+                        self.art_pool,
+                    )
+            return b
+
+        content.addSpacing(12)
+        content.addWidget(label("Albums & EPs", "section"))
+        albums = panel(content, True)
+        for row in profile["albums"]:
+            albums.addWidget(release(row, True))
+        content.addSpacing(12)
+        content.addWidget(label("Track picks", "section"))
+        content.addWidget(
+            label("Apple Music catalog · Select a title to search Blu", "dim")
+        )
+        for row in profile["tracks"]:
+            content.addWidget(release(row, False))
+        content.addStretch()
+        outer.addWidget(button("Close", dialog.reject))
+        dialog.open()
+
     def featured(self, layout):
         layout.addWidget(label("Featured artists", "section"))
         self.grid = QGridLayout()
@@ -443,7 +578,9 @@ class Blu(QMainWindow):
                     )
                 )
             )
-            b.clicked.connect(lambda checked=False, q=artist: self.find(q))
+            b.clicked.connect(
+                lambda checked=False, k=key, q=artist: self.artist_profile(k, q)
+            )
             self.portraits.append(b)
 
     def run(self, fn, done, executor=None):
@@ -563,6 +700,24 @@ class Blu(QMainWindow):
             self.featured(layout)
             self.size_cards()
             layout.addSpacing(16)
+            picks = self.db.picks(self.current)
+            if picks:
+                heading = panel(layout, True)
+                heading.addWidget(label("For you", "section"), 1)
+                heading.addWidget(
+                    button("Play mix", lambda: self.start(picks, 0), "topic")
+                )
+                for i, item in enumerate(picks[:3]):
+                    choice = panel(layout, True)
+                    thumb = Cover(self, 42)
+                    thumb.set_track(item)
+                    choice.addWidget(thumb)
+                    entry = button(item.title[:42], lambda n=i: self.start(picks, n))
+                    entry.setToolTip(item.title)
+                    entry.setMinimumWidth(16)
+                    choice.addWidget(entry, 1)
+                    choice.addWidget(label(item.artist[:24], "dim"))
+                layout.addSpacing(12)
             layout.addWidget(label("Explore", "section"))
             topics = panel(layout, True)
             for name in ["Tanzania spotlight", "Swahili podcasts", "Late night jazz"]:
@@ -1027,6 +1182,7 @@ class Blu(QMainWindow):
         self.current = t = items[self.index]
         self.audio.stop()
         self.audio.setSource(QUrl())
+        self.bottom.setStyleSheet("")
         self.artwork.set_track(t)
         self.playback_controls()
         self.now.setText(self.now.fontMetrics().elidedText(t.title, Qt.ElideRight, 170))

@@ -1,14 +1,26 @@
-# Blu 1.2 native previews
+# Blu 1.3 native previews
 
 These are separate applications in the Blu repository. They use system media players or Qt Multimedia, without a browser or a WebView. The website continues to build independently. The applications use the same genre art, link format and Invidious search and streaming contract as the web client.
 
 ## Launch and artwork
 
-Blu welcomes you with its rose waveform on charcoal. The launch screen does not wait for a network response. Choose an artist portrait in Browse to search for their work. Photos come from Wikimedia Commons and are included with the apps. See **Settings → Photo credits** or [the credits file](public/artists/credits.txt) for photographers, sources and licenses.
+Blu welcomes you with its rose waveform on charcoal. The launch screen does not wait for a network response. Choose a featured artist in Browse to see releases, track picks and matching audio on your device. Select a release or track pick to search. Photos come from Wikimedia Commons and are included with the apps. See **Settings → Photo credits** or [the credits file](public/artists/credits.txt) for photographers, sources and licenses.
 
 On Android, Browse shows recently played covers when listening history is enabled. The Tanzania chart loads public Apple Music chart metadata and cover images when connected. Tapping a chart entry searches for its title and artist. The offline message opens Downloads. Android also supplies artwork to the media session for compatible lock screens and notifications.
 
 Public track thumbnails use the corresponding video ID on the YouTube image CDN. Private tracks never use that CDN. Navidrome images come from the connected server, and compatible local files can supply embedded cover art. The desktop player reads embedded artwork as media loads. Thumbnails are cached separately from audio, so offline covers can disappear after cache cleanup. Items without an image retain the Blu waveform.
+
+The six profiles use a snapshot of Apple Music catalog metadata in [catalog.json](public/artists/catalog.json). The picks are editorial selections. Cover images load from Apple’s image servers on demand, with the artist portrait as a fallback. The snapshot contains no audio. The availability of public search results depends on the search provider.
+
+## For you
+
+Blu ranks items from Favorites, Listen later and Downloads on the device. It favors unplayed items and familiar artists and skips the current track. Imported and private items are eligible only when saved. On Android, **Settings → Playback** lets you turn off recommendations, listening history or cover colors. Turning off history excludes past plays from the mix. When offline, Android recommends downloaded items only.
+
+## Android player controls
+
+- Swipe left or right on the cover or mini player to change tracks in a queue. Swipe down on the cover to minimize and up on the mini player to reopen it. On iPhone and iPad, swipe sideways on the audio cover.
+- Open **Settings → Sound & sleep timer** or tap the equalizer or moon in Now playing. Choose Flat, Bass, Voice or Bright, or adjust the five frequency sliders. Changes are stored on this device. The equalizer starts off and applies only to Blu’s audio session. Available bands and gain limits depend on the output device. Unsupported devices retain the original audio.
+- Choose 15, 30 or 60 minutes to pause playback automatically. Select Off to cancel. The timer follows the playback service across tracks and clears when the service stops.
 
 ## Try the player
 

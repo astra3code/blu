@@ -30,6 +30,30 @@ public final class Playback extends Service {
   int duration;
   Track track;
   private android.graphics.Bitmap artwork;
+  private int shade = Ambient.DEFAULT;
+  SoundProfile profile;
+  private long sleepAt;
+  private final Runnable timeUp =
+      () -> {
+        sleepAt = 0;
+        if (track != null) pause();
+      };
+
+  int shade() {
+    return shade;
+  }
+
+  long remainingMinutes() {
+    return Math.max(0, (sleepAt - SystemClock.elapsedRealtime() + 59999) / 60000);
+  }
+
+  void timer(int minutes) {
+    main.removeCallbacks(timeUp);
+    long millis = minutes * 60000L;
+    sleepAt = minutes > 0 ? SystemClock.elapsedRealtime() + millis : 0;
+    if (minutes > 0) main.postDelayed(timeUp, millis);
+  }
+
   String error;
   Runnable listener;
 
@@ -73,6 +97,7 @@ public final class Playback extends Service {
   public void onCreate() {
     super.onCreate();
     db = Library.get(this);
+    profile = new SoundProfile(db.prefs);
     getSystemService(NotificationManager.class)
         .createNotificationChannel(
             new NotificationChannel(
@@ -259,6 +284,7 @@ public final class Playback extends Service {
     index = selected;
     track = queue.get(index);
     artwork = null;
+    shade = Ambient.DEFAULT;
     error = null;
     loading = true;
     startService(new Intent(this, Playback.class));
@@ -271,6 +297,7 @@ public final class Playback extends Service {
         cover -> {
           if (media == player && track == item && cover != null && error == null) {
             artwork = cover;
+            shade = Ambient.color(cover);
             publish();
           }
         });
@@ -285,6 +312,7 @@ public final class Playback extends Service {
         p -> {
           if (media != p) return;
           ready = true;
+          profile.attach(p.getAudioSessionId());
           duration = Math.max(0, p.getDuration());
           int last = db.position(item);
           if (last > 0 && last < duration - 2000) p.seekTo(last);
@@ -401,6 +429,7 @@ public final class Playback extends Service {
     if (request != null) request.cancel(true);
     main.removeCallbacks(checkpoint);
     save();
+    profile.detach();
     if (media != null) media.release();
     media = null;
     duration = 0;
@@ -408,10 +437,12 @@ public final class Playback extends Service {
   }
 
   void stop() {
+    timer(0);
     release();
     sound.abandonAudioFocusRequest(focus);
     track = null;
     artwork = null;
+    shade = Ambient.DEFAULT;
     queue.clear();
     publish();
   }
