@@ -1,0 +1,26 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'site.astrapanel.blu'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'site.astrapanel.blu'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0-preview'
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.preview' }
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('bluAssets'))
+}
+
+// Use the website's original artwork without keeping a second copy.
+def bluArt = tasks.register('bluArtwork', Sync) {
+    from '../../src/features/Search/covers.webp'
+    from '../../node_modules/remixicon/fonts/remixicon.ttf'
+    from '../../node_modules/remixicon/License'
+    into layout.buildDirectory.dir('bluAssets')
+}
+preBuild.dependsOn bluArt

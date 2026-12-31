@@ -1,0 +1,936 @@
+package site.astrapanel.blu;
+
+import static android.view.ViewGroup.LayoutParams.*;
+import static site.astrapanel.blu.R.string.*;
+
+import android.app.*;
+import android.content.*;
+import android.database.Cursor;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.*;
+import android.provider.OpenableColumns;
+import android.text.*;
+import android.text.format.Formatter;
+import android.view.*;
+import android.view.inputmethod.*;
+import android.widget.*;
+import android.widget.LinearLayout.LayoutParams;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+public final class MainActivity extends Activity implements Icons {
+  private static final int BG = 0xff1c1c1d,
+      PANEL = 0xff2b292c,
+      INK = 0xfffaf7f8,
+      MUTED = 0xffb9b5b8,
+      ROSE = 0xfff6b3c6;
+  private final Handler main = new Handler(Looper.getMainLooper());
+  private final ExecutorService io = Executors.newFixedThreadPool(3);
+  private final Map<Downloads.Job, TextView> counters = new HashMap<>();
+  private final Map<Integer, Bitmap> tiles = new HashMap<>();
+  private Bitmap sheet;
+  private Typeface icons;
+  private Library db;
+  private Playback player;
+  private LinearLayout root, body, bar;
+  private ScrollView scroll;
+  private int page = browse, last = browse, section = favorites;
+  private String query = "", filterText = "";
+  private boolean attempts, busy, seeking;
+  private int problem;
+  private SeekBar scrub;
+  private TextView elapsed;
+  private List<Track> results = new ArrayList<>();
+  private Future<?> task;
+  private int searchId;
+  private final ServiceConnection connection =
+      new ServiceConnection() {
+        public void onServiceConnected(ComponentName n, IBinder b) {
+          player = ((Playback.Connection) b).player();
+          player.listener = MainActivity.this::playerChanged;
+          draw();
+        }
+
+        public void onServiceDisconnected(ComponentName n) {
+          player = null;
+          draw();
+        }
+      };
+
+  @Override
+  public void onCreate(Bundle state) {
+    super.onCreate(state);
+    db = Library.get(this);
+    icons = Typeface.createFromAsset(getAssets(), "remixicon.ttf");
+    try (InputStream stream = getAssets().open("covers.webp")) {
+      sheet = BitmapFactory.decodeStream(stream);
+    } catch (IOException ignored) {
+    }
+    root = column();
+    root.setBackgroundColor(BG);
+    if (Build.VERSION.SDK_INT >= 30) {
+      getWindow().setDecorFitsSystemWindows(false);
+      root.setOnApplyWindowInsetsListener(
+          (view, insets) -> {
+            Insets i =
+                insets.getInsets(
+                    WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime());
+            view.setPadding(i.left, i.top, i.right, i.bottom);
+            return insets;
+          });
+    }
+    if (Build.VERSION.SDK_INT >= 33)
+      getOnBackInvokedDispatcher()
+          .registerOnBackInvokedCallback(
+              android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::back);
+    setContentView(root);
+    if (state != null) {
+      page = state.getInt("page", browse);
+      last = state.getInt("last", browse);
+      section = state.getInt("section", favorites);
+      attempts = state.getBoolean("attempts");
+      query = state.getString("query", "");
+      if (page == search && !query.isEmpty()) find(query);
+    } else if (!Catalog.online(this) && !db.saved().isEmpty()) page = downloads;
+    if (state == null) route(getIntent());
+    bindService(new Intent(this, Playback.class), connection, BIND_AUTO_CREATE);
+    draw();
+  }
+
+  @Override
+  protected void onSaveInstanceState(Bundle s) {
+    super.onSaveInstanceState(s);
+    s.putInt("page", page);
+    s.putInt("last", last);
+    s.putInt("section", section);
+    s.putBoolean("attempts", attempts);
+    s.putString("query", query);
+  }
+
+  @Override
+  protected void onStart() {
+    super.onStart();
+    Downloads.changed = this::refresh;
+    main.post(tick);
+    refresh();
+  }
+
+  @Override
+  protected void onStop() {
+    Downloads.changed = null;
+    main.removeCallbacks(tick);
+    super.onStop();
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (player != null) player.listener = null;
+    unbindService(connection);
+    io.shutdownNow();
+    super.onDestroy();
+  }
+
+  @Override
+  protected void onNewIntent(Intent i) {
+    super.onNewIntent(i);
+    route(i);
+    draw();
+  }
+
+  private void route(Intent i) {
+    if ("showDownloads".equals(i.getAction())) {
+      page = downloads;
+      attempts = true;
+    }
+    if ("showPlayback".equals(i.getAction())) page = now;
+    if (Intent.ACTION_SEND.equals(i.getAction())) {
+      String shared = i.getStringExtra(Intent.EXTRA_TEXT);
+      if (shared != null) {
+        page = search;
+        query = shared.substring(0, Math.min(400, shared.length()));
+        Track t = Track.fromShare(query);
+        results = t == null ? new ArrayList<>() : Collections.singletonList(t);
+      }
+    }
+  }
+
+  @Override
+  public void onBackPressed() {
+    back();
+  }
+
+  private void back() {
+    if (page == now || page == settings || page == queue) go(last);
+    else if (page != browse) go(browse);
+    else moveTaskToBack(true);
+  }
+
+  private void go(int nextPage) {
+    getSystemService(InputMethodManager.class).hideSoftInputFromWindow(root.getWindowToken(), 0);
+    if (page != now && page != settings && page != queue) last = page;
+    page = nextPage;
+    draw();
+  }
+
+  private int dp(int n) {
+    return Math.round(n * getResources().getDisplayMetrics().density);
+  }
+
+  private String s(int key) {
+    return getString(key);
+  }
+
+  private void toast(int key) {
+    Toast.makeText(this, key, Toast.LENGTH_SHORT).show();
+  }
+
+  private LinearLayout column() {
+    LinearLayout v = new LinearLayout(this);
+    v.setOrientation(LinearLayout.VERTICAL);
+    return v;
+  }
+
+  private LinearLayout row() {
+    LinearLayout v = new LinearLayout(this);
+    v.setGravity(Gravity.CENTER_VERTICAL);
+    return v;
+  }
+
+  private LayoutParams flex() {
+    return new LayoutParams(0, WRAP_CONTENT, 1);
+  }
+
+  private void space(LinearLayout parent, int h) {
+    parent.addView(new Space(this), 1, dp(h));
+  }
+
+  private void pad(View v, int x, int y) {
+    v.setPadding(dp(x), dp(y), dp(x), dp(y));
+  }
+
+  private void round(View v, int color, int r) {
+    GradientDrawable shape = new GradientDrawable();
+    shape.setColor(color);
+    shape.setCornerRadius(dp(r));
+    v.setBackground(shape);
+    v.setClipToOutline(true);
+  }
+
+  private TextView text(String str, int size, int color) {
+    TextView v = new TextView(this);
+    v.setText(str);
+    v.setTextSize(size);
+    v.setTextColor(color);
+    if (size >= 15) v.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+    v.setGravity(Gravity.CENTER_VERTICAL);
+    v.setEllipsize(TextUtils.TruncateAt.END);
+    return v;
+  }
+
+  private TextView button(String str, boolean selected, Runnable click) {
+    TextView v = text(str, 14, selected ? BG : INK);
+    v.setGravity(Gravity.CENTER);
+    v.setMinHeight(dp(46));
+    round(v, selected ? ROSE : PANEL, 26);
+    pad(v, 14, 6);
+    v.setOnClickListener(x -> click.run());
+    return v;
+  }
+
+  private TextView icon(String code, int label, Runnable click) {
+    TextView v = text(code, 24, INK);
+    v.setTypeface(icons);
+    v.setGravity(Gravity.CENTER);
+    v.setMinWidth(dp(48));
+    v.setMinHeight(dp(48));
+    v.setContentDescription(s(label));
+    v.setOnClickListener(x -> click.run());
+    v.setFocusable(true);
+    return v;
+  }
+
+  private LinearLayout meta(String title, String subtitle) {
+    LinearLayout box = column();
+    pad(box, 10, 0);
+    TextView top = text(title, 16, INK);
+    top.setMaxLines(1);
+    box.addView(top);
+    TextView sub = text(subtitle, 13, MUTED);
+    sub.setMaxLines(1);
+    box.addView(sub);
+    return box;
+  }
+
+  private ImageView tile(int n, int size) {
+    ImageView image = new ImageView(this);
+    if (sheet != null) {
+      int w = sheet.getWidth() / 3;
+      if (!tiles.containsKey(n))
+        tiles.put(n, Bitmap.createBitmap(sheet, w * (n % 3), w * (n / 3), w, w));
+      image.setImageBitmap(tiles.get(n));
+    }
+    image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    round(image, PANEL, size > 100 ? 18 : 10);
+    image.setLayoutParams(new LayoutParams(dp(size), dp(size)));
+    return image;
+  }
+
+  private ImageView cover(Track t, int size) {
+    ImageView view = tile(Math.floorMod(t.id.hashCode(), 9), size);
+    if (t.local()) {
+      view.setImageResource(R.drawable.blu);
+      round(view, 0xff49313c, 13);
+    }
+    return view;
+  }
+
+  private void heading(int title) {
+    space(body, 22);
+    body.addView(text(s(title), 20, INK));
+    space(body, 10);
+  }
+
+  private void note(String str) {
+    TextView v = text(str, 15, MUTED);
+    v.setLineSpacing(dp(3), 1);
+    pad(v, 0, 15);
+    body.addView(v);
+  }
+
+  private void refresh() {
+    int y = scroll == null ? 0 : scroll.getScrollY();
+    draw();
+    ScrollView target = scroll;
+    target.post(() -> target.scrollTo(0, y));
+  }
+
+  private void playerChanged() {
+    if (page == now && player.track == null) {
+      go(last);
+      return;
+    }
+    if (page == now || page == queue) refresh();
+    else mini();
+  }
+
+  private void draw() {
+    root.removeAllViews();
+    counters.clear();
+    scrub = null;
+    seeking = false;
+    boolean full = page == now && player != null && player.track != null;
+    if (page == now && player != null && player.track == null) page = last;
+    if (full)
+      root.setBackground(
+          new GradientDrawable(
+              GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xff78515e, 0xff35282e, BG}));
+    else root.setBackgroundColor(BG);
+    scroll = new ScrollView(this);
+    body = column();
+    int width = getResources().getConfiguration().screenWidthDp;
+    pad(body, Math.max(20, (width - 760) / 2), 14);
+    scroll.addView(body);
+    root.addView(scroll, new LayoutParams(MATCH_PARENT, 0, 1));
+    LinearLayout top = row();
+    body.addView(top);
+    if (full || page == settings || page == queue) top.addView(icon(ARROW, back, this::back));
+    TextView title = text(s(page), full ? 18 : 30, INK);
+    if (full) title.setGravity(Gravity.CENTER);
+    top.addView(title, flex());
+    if (full) top.addView(icon(MORE, more, () -> actions(player.track)));
+    else if (page != settings && page != queue)
+      top.addView(icon(SETTINGS, settings, () -> go(settings)));
+    space(body, 14);
+    if (full) {
+      playerView();
+      return;
+    }
+    if (page == browse) home();
+    else if (page == search) searchView();
+    else if (page == downloads) downloadView();
+    else if (page == library) libraryView();
+    else if (page == settings) settingsView();
+    else if (page == queue && player != null) rows(player.queue(), false);
+    space(body, 20);
+    bar = column();
+    root.addView(bar);
+    mini();
+    LinearLayout nav = row();
+    pad(nav, 4, 5);
+    int[] tabs = {browse, search, library, downloads};
+    String[] codes = {HOME, SEARCH, LIST, DOWNLOAD};
+    for (int i = 0; i < tabs.length; i++) {
+      int tab = tabs[i], tint = tab == page ? ROSE : MUTED;
+      LinearLayout group = column();
+      group.setGravity(Gravity.CENTER);
+      pad(group, 0, 5);
+      TextView sym = text(codes[i], 23, tint);
+      sym.setTypeface(icons);
+      group.addView(sym, WRAP_CONTENT, WRAP_CONTENT);
+      TextView label = text(s(tab), 12, tint);
+      label.setMaxLines(1);
+      group.addView(label, WRAP_CONTENT, WRAP_CONTENT);
+      group.setContentDescription(s(tab));
+      group.setSelected(tab == page);
+      group.setOnClickListener(v -> go(tab));
+      nav.addView(group, flex());
+    }
+    root.addView(nav);
+  }
+
+  private void home() {
+    TextView find = button(s(search_hint), false, () -> go(search));
+    find.setGravity(Gravity.CENTER_VERTICAL);
+    find.setTextColor(MUTED);
+    body.addView(find);
+    if (!Catalog.online(this)) note(s(offline));
+    heading(genres);
+    String[] labels = {"Bongo Flava", "Afrobeats", "Amapiano", "R&B", "Hip-hop"};
+    String[] cities = {"Dar es Salaam", "Lagos", "Johannesburg", "Soul", "Rap"};
+    int[] pics = {1, 0, 2, 3, 5};
+    HorizontalScrollView shelf = new HorizontalScrollView(this);
+    shelf.setHorizontalScrollBarEnabled(false);
+    LinearLayout albums = row();
+    shelf.addView(albums);
+    body.addView(shelf);
+    for (int i = 0; i < labels.length; i++) {
+      String name = labels[i];
+      LinearLayout card = column();
+      card.setPadding(0, 0, dp(14), 0);
+      card.addView(tile(pics[i], 148));
+      space(card, 10);
+      card.addView(text(name, 16, INK));
+      card.addView(text(cities[i], 13, MUTED));
+      card.setOnClickListener(v -> find(name + " hits"));
+      albums.addView(card);
+    }
+    List<Track> played = db.collection("played");
+    if (!played.isEmpty()) {
+      heading(recent);
+      rows(played.subList(0, Math.min(played.size(), 4)), false);
+    }
+    heading(picks);
+    String[] names = {s(hits), s(pods), s(jazz), s(drive)};
+    String[] terms = {"Bongo Flava · Singeli", "Kiswahili", "Live sessions", "Chill · Electronic"};
+    int[] art = {6, 7, 4, 8};
+    for (int i = 0; i < names.length; i++) {
+      int n = i;
+      LinearLayout line = row();
+      pad(line, 0, 6);
+      line.addView(tile(art[i], 54));
+      line.addView(meta(names[i], terms[i]), flex());
+      TextView icon = text(SEARCH, 20, MUTED);
+      icon.setTypeface(icons);
+      pad(icon, 10, 0);
+      line.addView(icon);
+      line.setOnClickListener(v -> find(names[n] + " " + terms[n]));
+      body.addView(line);
+    }
+  }
+
+  private EditText input(String value, int hint) {
+    EditText box = new EditText(this);
+    box.setSingleLine();
+    box.setHint(hint);
+    box.setText(value);
+    box.setTextSize(15);
+    box.setTextColor(INK);
+    box.setHintTextColor(MUTED);
+    round(box, PANEL, 20);
+    pad(box, 16, 12);
+    box.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+    return box;
+  }
+
+  private void find(String phrase) {
+    query = phrase.trim();
+    if (query.isEmpty()) return;
+    if (task != null) task.cancel(true);
+    int id = ++searchId;
+    Track shared = Track.fromShare(query);
+    results = shared == null ? new ArrayList<>() : Collections.singletonList(shared);
+    problem = 0;
+    busy = shared == null;
+    go(search);
+    if (!busy) return;
+    String value = query;
+    task =
+        io.submit(
+            () -> {
+              List<Track> found = null;
+              try {
+                found = Catalog.search(this, value);
+              } catch (Exception ignored) {
+              }
+              List<Track> rows = found;
+              main.post(
+                  () -> {
+                    if (id != searchId || isDestroyed()) return;
+                    busy = false;
+                    if (rows != null) results = rows;
+                    else problem = Catalog.online(this) ? unavailable : offline;
+                    if (page == search) draw();
+                  });
+            });
+  }
+
+  private void searchView() {
+    LinearLayout line = row();
+    EditText box = input(query, search_hint);
+    line.addView(box, flex());
+    line.addView(icon(SEARCH, search, () -> find(box.getText().toString())));
+    box.setOnEditorActionListener(
+        (v, a, e) -> {
+          find(v.getText().toString());
+          return true;
+        });
+    body.addView(line);
+    space(body, 12);
+    if (query.isEmpty()) {
+      box.requestFocus();
+      box.post(() -> getSystemService(InputMethodManager.class).showSoftInput(box, 0));
+      for (String phrase :
+          new String[] {"Bongo Flava", "Afrobeats", "Amapiano", "Kiswahili podcast"}) {
+        body.addView(button(phrase, false, () -> find(phrase)));
+        space(body, 8);
+      }
+    } else if (busy) body.addView(new ProgressBar(this));
+    else if (problem != 0) {
+      note(s(problem));
+      body.addView(button(s(retry), false, () -> find(query)));
+    } else if (results.isEmpty()) note(s(empty_search));
+    else rows(results, false);
+  }
+
+  private void libraryView() {
+    HorizontalScrollView strip = new HorizontalScrollView(this);
+    LinearLayout tabs = row();
+    strip.addView(tabs);
+    body.addView(strip);
+    for (int key : new int[] {favorites, later, history}) {
+      tabs.addView(
+          button(
+              s(key),
+              key == section,
+              () -> {
+                section = key;
+                draw();
+              }));
+      tabs.addView(new Space(this), dp(6), 1);
+    }
+    space(body, 18);
+    rows(
+        db.collection(section == history ? "played" : section == later ? "later" : "favorite"),
+        false);
+    space(body, 16);
+    body.addView(button(s(import_audio), false, this::pick));
+  }
+
+  private void downloadView() {
+    LinearLayout tabs = row();
+    body.addView(tabs);
+    tabs.addView(
+        button(
+            s(device),
+            !attempts,
+            () -> {
+              attempts = false;
+              draw();
+            }),
+        flex());
+    tabs.addView(new Space(this), dp(8), 1);
+    tabs.addView(
+        button(
+            s(history),
+            attempts,
+            () -> {
+              attempts = true;
+              draw();
+            }),
+        flex());
+    space(body, 12);
+    List<Track> items = attempts ? db.attempts() : db.saved();
+    if (!attempts)
+      for (Track t : db.attempts()) {
+        if (Downloads.job(t) != null) items.add(0, t);
+      }
+    if (!items.isEmpty() || !filterText.isEmpty()) {
+      EditText box = input(filterText, filter);
+      box.setOnEditorActionListener(
+          (v, a, e) -> {
+            filterText = v.getText().toString().trim();
+            go(downloads);
+            return true;
+          });
+      LinearLayout fields = row();
+      fields.addView(box, flex());
+      if (!filterText.isEmpty())
+        fields.addView(
+            icon(
+                CLOSE,
+                back,
+                () -> {
+                  filterText = "";
+                  draw();
+                }));
+      body.addView(fields);
+      space(body, 12);
+      items.removeIf(
+          t ->
+              !(t.title + " " + t.artist)
+                  .toLowerCase(Locale.ROOT)
+                  .contains(filterText.toLowerCase(Locale.ROOT)));
+    }
+    if (items.isEmpty() && !attempts && filterText.isEmpty()) note(s(empty_download));
+    else rows(items, attempts);
+    space(body, 16);
+    body.addView(button(s(import_audio), false, this::pick));
+  }
+
+  private void rows(List<Track> list, boolean log) {
+    if (list.isEmpty()) {
+      note(s(empty));
+      return;
+    }
+    List<Track> playable = new ArrayList<>(list);
+    if (page == downloads) playable.removeIf(t -> !db.audio(t).isFile());
+    if (!log && playable.size() > 1 && page != browse && page != queue) {
+      body.addView(button(s(play_all), true, () -> start(playable, 0)));
+      space(body, 8);
+    }
+    for (int i = 0; i < list.size(); i++) {
+      int n = i;
+      Track t = list.get(n);
+      LinearLayout line = row();
+      pad(line, 0, 6);
+      line.addView(cover(t, 50));
+      Downloads.Job job = Downloads.job(t);
+      String status = db.status(t), info = t.artist;
+      if (log) {
+        int label =
+            status.equals("removed")
+                ? removed
+                : status.equals("saved")
+                    ? saved
+                    : status.equals("saving")
+                        ? saving
+                        : status.equals("cancelled")
+                            ? cancelled
+                            : status.equals("interrupted") ? interrupted : failed;
+        info =
+            s(label)
+                + " · "
+                + java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT)
+                    .format(new Date(db.date(t)));
+      }
+      LinearLayout details = meta(t.title, info);
+      line.addView(details, flex());
+      if (job != null) {
+        counters.put(job, (TextView) details.getChildAt(1));
+        line.addView(icon(CLOSE, android.R.string.cancel, () -> job.cancelled = true));
+      } else if (log && !db.audio(t).exists()) {
+        line.addView(button(s(t.local() ? import_audio : retry), false, () -> saveTrack(t)));
+      } else {
+        line.setOnClickListener(
+            v ->
+                start(
+                    log ? Collections.singletonList(t) : playable, log ? 0 : playable.indexOf(t)));
+        line.addView(icon(MORE, more, () -> actions(t)));
+      }
+      body.addView(line);
+    }
+  }
+
+  private void start(List<Track> list, int index) {
+    if (player == null || index < 0 || index >= list.size()) return;
+    player.start(list, index);
+    go(now);
+  }
+
+  private void actions(Track t) {
+    boolean kept = db.audio(t).exists();
+    List<String> choices = new ArrayList<>();
+    List<Runnable> actions = new ArrayList<>();
+    choices.add(s(kept ? remove : save));
+    actions.add(
+        () -> {
+          if (!kept) saveTrack(t);
+          else
+            new AlertDialog.Builder(this)
+                .setMessage(remove_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(
+                    remove,
+                    (d, k) -> {
+                      if (player != null && player.track != null && player.track.id.equals(t.id))
+                        player.stop();
+                      if (!db.remove(t)) toast(failed);
+                      refresh();
+                    })
+                .show();
+        });
+    choices.add(s(db.marked(t, "favorite") ? remove_fav : favorites));
+    actions.add(
+        () -> {
+          db.toggle(t, "favorite");
+          refresh();
+        });
+    choices.add(s(db.marked(t, "later") ? remove_later : later));
+    actions.add(
+        () -> {
+          db.toggle(t, "later");
+          refresh();
+        });
+    choices.add(s(enqueue));
+    actions.add(
+        () -> {
+          if (player != null) {
+            player.enqueue(t);
+            toast(added);
+          }
+        });
+    if (!t.local()) {
+      choices.add(s(share));
+      actions.add(
+          () ->
+              startActivity(
+                  Intent.createChooser(
+                      new Intent(Intent.ACTION_SEND)
+                          .setType("text/plain")
+                          .putExtra(Intent.EXTRA_TEXT, t.title + " https://youtu.be/" + t.id),
+                      s(share))));
+    }
+    new AlertDialog.Builder(this)
+        .setTitle(t.title)
+        .setItems(choices.toArray(new String[0]), (d, k) -> actions.get(k).run())
+        .show();
+  }
+
+  private void askNotifications() {
+    if (Build.VERSION.SDK_INT >= 33 && !db.prefs.getBoolean("asked", false)) {
+      db.prefs.edit().putBoolean("asked", true).apply();
+      requestPermissions(new String[] {android.Manifest.permission.POST_NOTIFICATIONS}, 44);
+    }
+  }
+
+  private void saveTrack(Track t) {
+    if (t.local()) {
+      pick();
+      return;
+    }
+    askNotifications();
+    Downloads.save(this, t, null);
+    attempts = true;
+    filterText = "";
+    go(downloads);
+  }
+
+  private void pick() {
+    startActivityForResult(
+        new Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*")
+            .putExtra(
+                Intent.EXTRA_MIME_TYPES, new String[] {"audio/*", "video/webm", "application/ogg"})
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
+        7);
+  }
+
+  @Override
+  public void onActivityResult(int request, int result, Intent data) {
+    super.onActivityResult(request, result, data);
+    if (request != 7 || result != RESULT_OK || data == null) return;
+    askNotifications();
+    ClipData clip = data.getClipData();
+    for (int i = 0; i < (clip == null ? 1 : clip.getItemCount()); i++) {
+      Uri uri = clip == null ? data.getData() : clip.getItemAt(i).getUri();
+      if (uri == null || !"content".equals(uri.getScheme())) continue;
+      String name = s(local);
+      try (Cursor c =
+          getContentResolver()
+              .query(uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+        if (c != null && c.moveToFirst() && !c.isNull(0)) name = c.getString(0);
+      } catch (RuntimeException ignored) {
+      }
+      Downloads.save(this, Track.imported(name.replaceFirst("\\.[^.]+$", ""), s(local)), uri);
+    }
+    attempts = false;
+    filterText = "";
+    go(downloads);
+  }
+
+  private void settingsView() {
+    Switch historySwitch = new Switch(this);
+    historySwitch.setText(remember);
+    historySwitch.setTextColor(INK);
+    historySwitch.setMinHeight(dp(56));
+    historySwitch.setChecked(db.prefs.getBoolean("history", true));
+    historySwitch.setOnCheckedChangeListener(
+        (v, on) -> db.prefs.edit().putBoolean("history", on).apply());
+    body.addView(historySwitch);
+    body.addView(
+        button(
+            s(clear),
+            false,
+            () ->
+                new AlertDialog.Builder(this)
+                    .setMessage(clear_note)
+                    .setPositiveButton(clear, (d, k) -> db.clearHistory())
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()));
+    heading(storage);
+    long bytes = 0;
+    for (Track t : db.saved()) bytes += db.audio(t).length();
+    body.addView(
+        button(
+            s(downloads) + "   ·   " + Formatter.formatFileSize(this, bytes),
+            false,
+            () -> go(downloads)));
+    heading(server);
+    note(s(server_help));
+    EditText box = input(db.prefs.getString("server", ""), server);
+    body.addView(box);
+    space(body, 10);
+    body.addView(
+        button(
+            s(android.R.string.ok),
+            true,
+            () -> {
+              try {
+                String origin = Catalog.origin(box.getText().toString().trim());
+                db.prefs.edit().putString("server", origin).apply();
+                back();
+              } catch (IOException e) {
+                box.setError(s(invalid));
+              }
+            }));
+  }
+
+  private void toggle() {
+    if (player.active()) player.pause();
+    else player.play();
+  }
+
+  private void mini() {
+    if (bar == null) return;
+    bar.removeAllViews();
+    if (player == null || player.track == null) return;
+    Track t = player.track;
+    LinearLayout box = row();
+    round(box, PANEL, 14);
+    pad(box, 10, 7);
+    box.addView(cover(t, 42));
+    box.addView(meta(t.title, player.error == null ? t.artist : player.error), flex());
+    box.addView(icon(player.active() ? PAUSE : PLAY, player.active() ? pause : play, this::toggle));
+    box.addView(icon(NEXT, next, () -> player.skip(1)));
+    box.setOnClickListener(v -> go(now));
+    pad(bar, 10, 4);
+    bar.addView(box);
+  }
+
+  private void playerView() {
+    Track t = player.track;
+    int width = getResources().getConfiguration().screenWidthDp;
+    int height = getResources().getConfiguration().screenHeightDp;
+    int size = Math.max(136, Math.min(380, Math.min(width - 82, height - 372)));
+    ImageView cover = cover(t, size);
+    LinearLayout center = row();
+    center.setGravity(Gravity.CENTER);
+    center.addView(cover);
+    body.addView(center);
+    space(body, 24);
+    LinearLayout line = row();
+    LinearLayout title = column();
+    TextView heading = text(t.title, 21, INK);
+    heading.setMaxLines(2);
+    title.addView(heading);
+    space(title, 5);
+    title.addView(text(t.artist, 14, MUTED));
+    line.addView(title, flex());
+    boolean fav = db.marked(t, "favorite");
+    TextView heart =
+        icon(
+            fav ? LIKE : HEART,
+            fav ? remove_fav : favorites,
+            () -> {
+              db.toggle(t, "favorite");
+              refresh();
+            });
+    heart.setTextColor(fav ? ROSE : INK);
+    line.addView(heart);
+    body.addView(line);
+    if (player.error != null) note(player.error);
+    space(body, 10);
+    scrub = new SeekBar(this);
+    scrub.setMax(Math.max(1, player.duration));
+    scrub.setContentDescription(s(position));
+    scrub.setProgress(player.position());
+    scrub.setOnSeekBarChangeListener(
+        new SeekBar.OnSeekBarChangeListener() {
+          public void onStartTrackingTouch(SeekBar b) {
+            seeking = true;
+          }
+
+          public void onStopTrackingTouch(SeekBar b) {
+            seeking = false;
+            player.seek(b.getProgress());
+          }
+
+          public void onProgressChanged(SeekBar b, int ms, boolean touch) {
+            if (touch && elapsed != null) elapsed.setText(Track.clock(ms));
+          }
+        });
+    body.addView(scrub, MATCH_PARENT, dp(42));
+    LinearLayout timing = row();
+    elapsed = text(Track.clock(player.position()), 13, MUTED);
+    timing.addView(elapsed, flex());
+    timing.addView(text(Track.clock(player.duration), 13, MUTED));
+    body.addView(timing);
+    space(body, 12);
+    LinearLayout controls = row();
+    controls.setGravity(Gravity.CENTER);
+    controls.addView(icon(PREV, previous, () -> player.skip(-1)), flex());
+    TextView action =
+        icon(player.active() ? PAUSE : PLAY, player.active() ? pause : play, this::toggle);
+    action.setTextSize(36);
+    action.setTextColor(BG);
+    round(action, INK, 40);
+    controls.addView(action, dp(70), dp(70));
+    controls.addView(icon(NEXT, next, () -> player.skip(1)), flex());
+    body.addView(controls);
+    space(body, 20);
+    LinearLayout actions = row();
+    actions.addView(button(s(queue), false, () -> go(queue)), flex());
+    actions.addView(new Space(this), dp(8), 1);
+    boolean stored = db.audio(t).isFile();
+    actions.addView(
+        button(
+            s(stored ? saved : Downloads.job(t) != null ? saving : save),
+            false,
+            () -> {
+              if (stored) go(downloads);
+              else saveTrack(t);
+            }),
+        flex());
+    body.addView(actions);
+  }
+
+  private final Runnable tick =
+      new Runnable() {
+        @Override
+        public void run() {
+          if (player != null && scrub != null && !seeking) {
+            scrub.setProgress(player.position());
+            elapsed.setText(Track.clock(player.position()));
+          }
+          for (Map.Entry<Downloads.Job, TextView> e : counters.entrySet())
+            e.getValue().setText(e.getKey().label(MainActivity.this));
+          main.postDelayed(this, 500);
+        }
+      };
+}

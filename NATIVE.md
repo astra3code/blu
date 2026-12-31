@@ -1,0 +1,57 @@
+# Blu native previews
+
+These are separate applications in the Blu repository. They use system media players or Qt Multimedia, without a browser or a WebView. The website continues to build independently. The applications use the same genre art, link format and Invidious search and streaming contract as the web client.
+
+## Try the player
+
+1. Use **Import audio** to select a file you own. Blu copies the file into its private application data folder. You can import a browser export by choosing it in the system file picker.
+2. Open **Downloads** and play a saved track. On Android, use **History** inside Downloads to review attempts. On desktop use **History** in the sidebar. On Apple devices choose **Download history**.
+3. Close Blu, disconnect from the network and reopen Downloads. Playback of saved tracks reads the local copy first. Removing a copy does not remove your original file.
+4. Search by artist or title, or paste a Blu link with a track ID in the form `?s=abcdefgh123`. Android can also receive a link from the website using the system Share menu.
+5. Use the track menu to save available audio, favorite an item, add it to Listen later, or add it to the queue. Only download media you have permission to keep.
+
+A device has its own library, listening history and file storage. Browser storage is isolated from native applications. A browser export can be imported, but a browser-private offline cache cannot be read directly. Removing the application or clearing application data may remove local files.
+
+## Android
+
+Android 8 or newer. Install the repository dependencies from the repository root with `bun install` to make the existing Remix Icon font available. Open `android` in Android Studio with JDK 17 or later, SDK 36 and Gradle 8.13. Run the app target or build with `gradle -p android :app:assembleDebug`. The debug package has a separate identifier ending in `.preview`. Configure your own signing identity for distribution.
+
+The native services manage media notifications, lock-screen playback, audio focus and user-initiated background transfers. Files are copied through the system picker without a broad storage permission. The interface follows the system language for English and Kiswahili.
+
+Run the small JVM checks from the repository root.
+
+```sh
+javac -d android/build/check android/app/src/main/java/site/astrapanel/blu/Track.java android/checks/TrackCheck.java
+java -ea -cp android/build/check site.astrapanel.blu.TrackCheck
+```
+
+## iPhone, iPad and Mac
+
+Open `apple/Blu.xcodeproj` with Xcode 16 or later. Select the Blu target and an iOS 17+ simulator or macOS 14+ destination. For a physical iPhone, choose an Apple development team and an available application identifier. The target uses SwiftUI, AVPlayer, media commands, the system document importer and private Application Support storage. App Store branding, provisioning and release signing remain separate release tasks.
+
+Run the portable link, validation and persistence checks with Swift 6.
+
+```sh
+swiftc apple/Blu/Catalog.swift apple/Checks.swift -o /tmp/blu-checks
+/tmp/blu-checks
+```
+
+## Windows and Linux
+
+Use Python 3.12 in a virtual environment and install the pinned Qt for Python runtime. From the repository root, with the environment active, run the following commands.
+
+```sh
+python -m pip install -r desktop/requirements.txt
+python desktop/blu.py
+python desktop/test_blu.py
+python desktop/blu.py --smoke-test
+```
+
+Use Ctrl+O for file import and Ctrl+F for search. The Linux preview was built for x86-64 on Debian 13. Extract it before launching Blu. The Windows x64 preview includes a Python runtime. Extract the full folder and use `Launch Blu.cmd`.
+
+## Behavior and limits
+
+- Streaming and online search require a working provider. Public providers receive search queries or track identifiers when requested. Choose a custom HTTPS Invidious origin in settings to use that origin for lookups. Media URLs returned by a provider may use another HTTPS host. Local playback does not need a provider.
+- Only completed transfers enter the saved list. An interrupted attempt can be retried. File import retries require selecting the original again. Keep the app open while downloading on desktop and Apple devices. Android uses a foreground transfer service.
+- Format support depends on the platform. The Apple client selects MPEG audio or MP4 audio and may be unable to play a WebM export. Use a compatible local file, such as AAC in M4A, MP3 or WAV.
+- These previews focus on audio. Advanced web features including video, synchronized lyrics, cloud collections and Navidrome are still available through the website. The native apps do not sync libraries with the website or each other. The Apple and desktop interfaces are currently in English.
