@@ -170,7 +170,10 @@ export async function applyMetadata(data: TrackItem, signal?: AbortSignal) {
 
   // Dynamic fix for tracks with corrupted "Release - Topic" author
   const rawAuthor = data.author?.trim().toLowerCase();
-  if (rawAuthor === "release - topic" || rawAuthor === "release") {
+  if (
+    !store.offline &&
+    (rawAuthor === "release - topic" || rawAuthor === "release")
+  ) {
     import("@modules/metadataFixer").then(async (m) => {
       const fixed = await m.fixSingleTrack(data);
       if (fixed.author !== data.author && store.player.stream.id === data.id) {
@@ -229,7 +232,11 @@ export function playOrRetry() {
 }
 
 let playerAbortController: AbortController;
-export async function player(id?: string, autoplay = true) {
+export async function player(
+  id?: string,
+  autoplay = true,
+  fromDownloads = false,
+) {
   if (!id) return;
   playerAbortController?.abort();
   playerAbortController = new AbortController();
@@ -268,14 +275,31 @@ export async function player(id?: string, autoplay = true) {
     return playNavidromeTrack(id, signal);
   }
 
-  const enforceVideo = !store.player.isMusic && store.player.isWatching;
+  const localOnly =
+    fromDownloads ||
+    store.offline ||
+    (store.player.stream.id === id &&
+      store.player.context.src === "collection" &&
+      store.player.context.id === "cached");
+  if (localOnly)
+    setStore((s) => {
+      s.player.isWatching = false;
+    });
+  const enforceVideo =
+    !localOnly && !store.player.isMusic && store.player.isWatching;
 
   if (!enforceVideo) {
     try {
       // getCachedOpusUrl is a no-op while caching is off.
       const cachedUrl = await getCachedOpusUrl(id);
-      if (signal.aborted) return;
+      if (signal.aborted) {
+        if (cachedUrl) URL.revokeObjectURL(cachedUrl);
+        return;
+      }
       if (cachedUrl) {
+        signal.addEventListener("abort", () => URL.revokeObjectURL(cachedUrl), {
+          once: true,
+        });
         const { getTrack } = await import("@modules/trackStore");
         if (signal.aborted) return;
         const track = getTrack(id) || store.player.stream;
@@ -297,7 +321,7 @@ export async function player(id?: string, autoplay = true) {
         if (signal.aborted) return;
         store.player.audio.src = cachedUrl;
         setStore((s) => {
-          s.player.playbackState = "playing";
+          s.player.playbackState = autoplay ? "playing" : "paused";
           s.player.status = "";
         });
         if (autoplay) void playOrRetry();
@@ -312,6 +336,14 @@ export async function player(id?: string, autoplay = true) {
     }
   }
 
+  if (localOnly) {
+    setStore((s) => {
+      s.player.playbackState = "none";
+      s.player.status = t("player_unavailable");
+      s.snackbar = t("download_not_local");
+    });
+    return;
+  }
   if (!store.useSaavn)
     setStore((s) => {
       s.useSaavn = true;

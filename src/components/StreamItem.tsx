@@ -151,8 +151,12 @@ export default function (
             });
           }
 
+          const watch =
+            !!store.config.watchMode &&
+            !store.offline &&
+            data.context?.id !== "cached";
           setStore((s) => {
-            s.player.isWatching = !!s.config.watchMode;
+            s.player.isWatching = watch;
             s.player.stream = {
               id: data.id,
               title: data.title,
@@ -174,10 +178,10 @@ export default function (
 
           if (isPortrait) {
             setStore((s) => {
-              s.nav.player.state = Boolean(store.config.watchMode);
+              s.nav.player.state = watch;
             });
 
-            if (store.config.watchMode) store.nav.player.ref?.scrollIntoView();
+            if (watch) store.nav.player.ref?.scrollIntoView();
           }
 
           if (

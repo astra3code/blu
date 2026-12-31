@@ -216,3 +216,47 @@
     overflow: visible;
   }
 }
+
+/* Download progress has the same contrast in the sheet, banner and library. */
+:is(.offline-feedback, .downloading, .download-notice) progress {
+  appearance: none;
+  height: 6px;
+  border: 0;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--onBg2);
+  color: var(--accent);
+  &::-webkit-progress-bar {
+    background: var(--onBg2);
+    border-radius: inherit;
+  }
+  &::-webkit-progress-value {
+    background: var(--accent);
+    border-radius: inherit;
+  }
+  &::-moz-progress-bar {
+    background: var(--accent);
+    border-radius: inherit;
+  }
+  &:indeterminate {
+    background: linear-gradient(
+        90deg,
+        var(--onBg2),
+        var(--accent),
+        var(--onBg2)
+      )
+      0 0/200% 100%;
+    animation: download-wait 1.5s ease-in-out infinite alternate;
+    &::-webkit-progress-bar {
+      background: transparent;
+    }
+  }
+}
+@keyframes download-wait {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}

@@ -238,45 +238,6 @@
       line-height: 1.25;
     }
   }
-  .offline-activity {
-    margin-bottom: 1rem;
-    border: var(--border);
-    border-radius: 1rem;
-    overflow: hidden;
-  }
-  .offline-summary,
-  .transfer-row {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 50px;
-    width: 100%;
-    padding: 0.35rem 0.8rem;
-    font-size: 0.9rem;
-    strong,
-    .truncate {
-      flex: 1;
-      text-align: start;
-      min-width: 0;
-    }
-    i {
-      color: var(--accent);
-      font-size: 1.15rem;
-    }
-    span {
-      color: var(--muted);
-    }
-    button {
-      min-height: 44px;
-      color: var(--accent);
-    }
-    progress {
-      width: 30%;
-    }
-  }
-  .transfer-row {
-    border-top: var(--border);
-  }
   .recent-saves,
   .save-guide {
     margin-block: 1.45rem;

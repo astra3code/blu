@@ -30,7 +30,7 @@
     background-repeat: no-repeat;
     background-size: var(--player-bs, auto 100%);
     background-position: var(--player-bp);
-    filter: grayscale(1);
+    filter: saturate(0.72) brightness(0.88);
     opacity: 0.4;
   }
   .bg-pane {
@@ -131,6 +131,14 @@
     }
   }
   .cover-stage {
+    touch-action: pan-y pinch-zoom;
+    user-select: none;
+    @media (prefers-reduced-motion: no-preference) {
+      img {
+        translate: var(--swipe, 0px) 0;
+        transition: translate 150ms ease-out;
+      }
+    }
     display: grid;
     place-items: center;
     flex: 1;

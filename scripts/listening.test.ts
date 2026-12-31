@@ -14,7 +14,7 @@ test("Kiswahili has every English message and preserves substitutions", () => {
     expect(sw[key].split("$").length).toBe(en[key].split("$").length);
   }
 });
-test("the chart only exposes rank, title and artist and never promotes missing entries", () => {
+test("the chart ignores unsafe artwork and preserves original positions", () => {
   const row = {
     name: " Example ",
     artistName: " Studio ",
@@ -73,4 +73,59 @@ test("offline saves require nonempty matching bytes after the file closes", () =
   expect(completeAudio(0, 0, 0)).toBe(false);
   expect(completeAudio(0, 5, 5)).toBe(true);
   expect(completeAudio(5, 5, 5)).toBe(true);
+});
+
+test("the chart keeps the provider artwork and omits previews and untrusted URLs", () => {
+  const cover = "https://is1-ssl.mzstatic.com/image/thumb/Music/100x100bb.jpg";
+  const row = {
+    name: "Title",
+    artistName: "Artist",
+    artworkUrl100: cover,
+    previewUrl: "private",
+  };
+  expect(chartRows({ results: [row] })).toEqual([
+    { rank: 1, title: "Title", artist: "Artist", cover },
+  ]);
+  for (const artworkUrl100 of [
+    "http://is1-ssl.mzstatic.com/file.jpg",
+    "https://is1-ssl.mzstatic.com.example.org/file.jpg",
+    "https://user@is1-ssl.mzstatic.com/file.jpg",
+    "data:image/jpg,abc",
+  ]) {
+    expect(
+      chartRows({ results: [{ ...row, artworkUrl100 }] })[0],
+    ).not.toHaveProperty("cover");
+  }
+});
+
+import { globalRows } from "../api/global.js";
+test("global charts keep 100 ranks without sending playback links", () => {
+  const record = {
+    title: "Song",
+    artistName: "Artist",
+    artwork: {
+      dictionary: {
+        url: "https://is1-ssl.mzstatic.com/image/thumb/a/{w}x{h}bb.{f}",
+      },
+    },
+    playAction: { url: "private" },
+  };
+  const data = {
+    data: [
+      { data: { sections: [{ items: [null, ...Array(101).fill(record)] }] } },
+    ],
+  };
+  const rows = globalRows(
+    '<script type="application/json" id="serialized-server-data">' +
+      JSON.stringify(data) +
+      "</script>",
+  );
+  expect(rows).toHaveLength(99);
+  expect(rows[0]).toEqual({
+    rank: 2,
+    artist: "Artist",
+    title: "Song",
+    cover: "https://is1-ssl.mzstatic.com/image/thumb/a/300x300bb.jpg",
+  });
+  expect(globalRows("<html>No chart</html>")).toEqual([]);
 });

@@ -70,6 +70,8 @@ export default function Dropdown() {
 
       // Cached audio lives in OPFS, which a localStorage wipe does not touch.
       await clearOpusCache();
+      const { forgetDownload } = await import("@modules/downloadHistory");
+      forgetDownload();
 
       location.reload();
     }

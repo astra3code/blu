@@ -1,4 +1,4 @@
-import { createMemo, For, Show } from "solid-js";
+import { createSignal, lazy, createMemo, For, Show } from "solid-js";
 import { t, store, setStore, getSearchResults } from "@stores";
 import {
   getCollection,
@@ -8,8 +8,14 @@ import {
 } from "@modules/library";
 import { getTrack } from "@modules/trackStore";
 import { getCachedTrackIdsSync } from "@modules/audioCache";
-import { convertSStoHHMMSS, getSavedProgress, parseDuration } from "@utils";
-import Discovery from "./Discovery";
+import {
+  convertSStoHHMMSS,
+  getSavedProgress,
+  parseDuration,
+  normalizeText,
+  stripTopic,
+} from "@utils";
+import Discovery, { find, type Rank } from "./Discovery";
 import StreamItem from "@components/StreamItem";
 
 // Artwork is a single 3 x 3 sheet. Topics run normal searches on demand.
@@ -22,6 +28,15 @@ type Topic = readonly [
   subtitle: string,
   query: string,
 ];
+const ArtistProfile = lazy(() => import("./ArtistProfile"));
+const spotlights = [
+  ["diamond", "Diamond Platnumz"],
+  ["tems", "Tems"],
+  ["alikiba", "Alikiba"],
+  ["ayra", "Ayra Starr"],
+  ["nandy", "Nandy"],
+  ["burna", "Burna Boy"],
+] as const;
 const genres: Topic[] = [
   [0, "Afrobeats", "Lagos", "Afrobeats hits"],
   [1, "Bongo Flava", "Dar es Salaam", "Bongo Flava hits"],
@@ -113,6 +128,7 @@ function collectionPreview(id: "history" | "favorites") {
 }
 
 export default function Home(props: { category: string }) {
+  const [artistOpen, setArtistOpen] = createSignal<readonly [string, string]>();
   const spoken = () => props.category === "podcasts";
   const favorites = createMemo(() =>
     props.category === "favorites" ? collectionPreview("favorites") : [],
@@ -140,6 +156,56 @@ export default function Home(props: { category: string }) {
       .sort((a, b) => b.frequency - a.frequency)
       .slice(0, 5);
   });
+  const [charts, setCharts] = createSignal<{ world: Rank[]; local: Rank[] }>({
+    world: [],
+    local: [],
+  });
+  const [mixPage, setMixPage] = createSignal(0);
+  const [allPicks, setAllPicks] = createSignal(false);
+  const morePicks = createMemo(() => {
+    if (
+      store.offline ||
+      !store.config.discover ||
+      !store.config.librarySections.discovery ||
+      props.category !== "discover"
+    )
+      return [];
+    const { world, local } = charts();
+    const artist = (by?: string) => normalizeText(stripTopic(by) || "");
+    const key = (title: string, by?: string) =>
+      artist(by) + "|" + normalizeText(title);
+    const familiar = new Set(
+      collectionPreview("favorites").map((item) => artist(item.author)),
+    );
+    const seen = new Set(
+      [...recent(), ...recommendations(), store.player.stream].map((item) =>
+        key(item.title || "", item.author),
+      ),
+    );
+    const pool: Rank[] = [];
+    for (let i = 0; i < Math.max(world.length, local.length); i++) {
+      if (i < world.length)
+        pool.push(world[(i + (world.length >= 25 ? 5 : 0)) % world.length]);
+      if (i < local.length) pool.push(local[i]);
+    }
+    if (!pool.length) return [];
+    const offset = (mixPage() * 7) % pool.length;
+    return pool
+      .slice(offset)
+      .concat(pool.slice(0, offset))
+      .sort(
+        (a, b) =>
+          Number(familiar.has(artist(b.artist))) -
+          Number(familiar.has(artist(a.artist))),
+      )
+      .filter((item) => {
+        const id = key(item.title, item.artist);
+        if (seen.has(id)) return false;
+        seen.add(id);
+        return true;
+      })
+      .slice(0, 24 - recommendations().length);
+  });
   const shortcuts = createMemo(() => {
     void store.libraryUpdated;
     const sections = store.config.librarySections;
@@ -164,8 +230,27 @@ export default function Home(props: { category: string }) {
 
   return (
     <>
-      <Show when={props.category === "discover" && store.search.focused}>
+      <Show
+        when={
+          !store.offline &&
+          props.category === "discover" &&
+          store.search.focused
+        }
+      >
         <Discovery focused />
+      </Show>
+      <Show when={store.offline}>
+        <button
+          type="button"
+          class="home-offline"
+          onClick={() =>
+            import("@modules/offline").then((m) => m.showDownloads())
+          }
+        >
+          <i aria-hidden="true" class="ri-music-2-line" />
+          <span>{t("download_disconnected")}</span>
+          <strong>{t("downloads")}</strong>
+        </button>
       </Show>
       <Show when={props.category === "favorites"}>
         <Show
@@ -238,17 +323,44 @@ export default function Home(props: { category: string }) {
             </div>
           )}
         </Show>
-        <Show when={recommendations().length}>
+        <Show when={recommendations().length || morePicks().length}>
           <div>
             <div class="recent-heading">
               <h2>{t("home_for_you")}</h2>
-              <button
-                type="button"
-                class="home-link"
-                onClick={() => fetchCollection(DISCOVERY_COLLECTION)}
+              <Show
+                when={morePicks().length}
+                fallback={
+                  <button
+                    type="button"
+                    class="home-link"
+                    onClick={() => fetchCollection(DISCOVERY_COLLECTION)}
+                  >
+                    {t("home_view_all")}
+                  </button>
+                }
               >
-                {t("home_view_all")}
-              </button>
+                <div class="mix-tools">
+                  <button
+                    type="button"
+                    aria-label={t("refresh_mix")}
+                    class="home-link ri-refresh-line"
+                    onClick={() => setMixPage((n) => n + 1)}
+                  />
+                  <button
+                    type="button"
+                    class="home-link"
+                    aria-expanded={allPicks() ? "true" : "false"}
+                    onClick={() => setAllPicks(!allPicks())}
+                  >
+                    {allPicks()
+                      ? t("show_less")
+                      : t("home_view_all") +
+                        " (" +
+                        (morePicks().length + recommendations().length) +
+                        ")"}
+                  </button>
+                </div>
+              </Show>
             </div>
             <For each={recommendations()}>
               {(item) => (
@@ -258,6 +370,36 @@ export default function Home(props: { category: string }) {
                 />
               )}
             </For>
+            <Show when={morePicks().length}>
+              <div class={["cover-strip mix-strip", { expanded: allPicks() }]}>
+                <For each={morePicks()}>
+                  {(item) => (
+                    <button
+                      type="button"
+                      onClick={() => find(item.artist + " " + item.title)}
+                    >
+                      <Show when={store.config.loadImage}>
+                        <img
+                          alt=""
+                          src={item.cover || "/logo/x192.png"}
+                          width="150"
+                          height="150"
+                          loading="lazy"
+                          decoding="async"
+                          referrerpolicy="no-referrer"
+                          onError={(e) => {
+                            if (!e.currentTarget.src.endsWith("/logo/x192.png"))
+                              e.currentTarget.src = "/logo/x192.png";
+                          }}
+                        />
+                      </Show>
+                      <strong class="truncate">{item.title}</strong>
+                      <small class="truncate">{item.artist}</small>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
           </div>
         </Show>
       </Show>
@@ -271,7 +413,45 @@ export default function Home(props: { category: string }) {
           </div>
         </div>
         <Show when={!spoken() && !store.search.focused}>
-          <Discovery focused={false} />
+          <Show when={artistOpen()}>
+            {(artist) => (
+              <ArtistProfile
+                artist={artist()}
+                close={() => setArtistOpen(undefined)}
+              />
+            )}
+          </Show>
+          <div class="artist-shelf">
+            <h2>{t("home_artists")}</h2>
+            <div class="spotlights">
+              <For each={spotlights}>
+                {([key, artist]) => (
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => setArtistOpen([key, artist])}
+                  >
+                    <Show when={store.config.loadImage}>
+                      <img
+                        width="96"
+                        height="96"
+                        src={"/artists/" + key + ".jpg"}
+                        alt=""
+                        decoding="async"
+                      />
+                    </Show>
+                    <strong>{artist}</strong>
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+        <Show when={!store.offline && !spoken() && !store.search.focused}>
+          <Discovery
+            focused={false}
+            onCharts={(world, local) => setCharts({ world, local })}
+          />
         </Show>
         <Show when={spoken() || !recent().length}>
           <div>
@@ -312,7 +492,13 @@ export default function Home(props: { category: string }) {
                 {(item) => (
                   <button
                     type="button"
-                    onClick={() => fetchCollection(item.id)}
+                    onClick={() =>
+                      item.id === "cached"
+                        ? void import("@modules/offline").then((m) =>
+                            m.showDownloads(),
+                          )
+                        : fetchCollection(item.id)
+                    }
                   >
                     <i
                       aria-hidden="true"
@@ -321,7 +507,7 @@ export default function Home(props: { category: string }) {
                     <span>
                       {t(
                         item.id === "cached"
-                          ? "home_offline"
+                          ? "downloads"
                           : RESERVED_COLLECTIONS[item.id][1],
                       )}
                     </span>

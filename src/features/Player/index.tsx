@@ -8,6 +8,7 @@ import {
   Show,
 } from "solid-js";
 import "./Player.css";
+import { beginSwipe } from "@modules/swipe";
 import { MediaDetails } from "@components/MediaPartials";
 import {
   store,
@@ -16,6 +17,7 @@ import {
   setConfig,
   t,
   updateParam,
+  playPrev,
   playNext,
 } from "@stores";
 import { type PlayerBackground } from "@config";
@@ -297,7 +299,12 @@ export default function () {
             !(showLyrics() && store.player.isMusic)
           }
         >
-          <div class="cover-stage">
+          <div
+            class="cover-stage"
+            onPointerDown={(e) =>
+              beginSwipe(e, (left) => (left ? playNext() : playPrev()))
+            }
+          >
             <MediaArtwork />
           </div>
         </Show>

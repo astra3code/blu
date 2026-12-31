@@ -84,7 +84,12 @@ function collectFiles(dir: string, prefix = ""): string[] {
 }
 
 function shouldPrecache(relPath: string): boolean {
-  if (STATIC_PRECACHE_ALLOWLIST.has(relPath)) return true;
+  if (
+    STATIC_PRECACHE_ALLOWLIST.has(relPath) ||
+    relPath === "artists/catalog.json" ||
+    /^artists\/[a-z]+\.(jpg|txt)$/.test(relPath)
+  )
+    return true;
   if (/^assets\/.*\.(js|css|svg|woff2|webp|png)$/.test(relPath)) return true;
   return false;
 }

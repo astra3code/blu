@@ -6,12 +6,19 @@ export default function () {
   function tryFallback() {
     const src = imgRef.src;
     if (src.endsWith("/logo/x192.png")) return;
-    const next = src.includes("maxresdefault")
-      ? src
-          .replace("maxresdefault", "mqdefault")
-          .replace(".webp", ".jpg")
-          .replace("vi_webp", "vi")
-      : "/logo/x192.png";
+    const id = store.player.stream.id;
+    let next = "/logo/x192.png";
+    if (
+      store.config.loadImage &&
+      /^[a-zA-Z0-9_-]{11}$/.test(id) &&
+      src.includes("i.ytimg.com")
+    ) {
+      if (src.includes("maxresdefault")) {
+        next = src.replace("maxresdefault", "hqdefault");
+      } else if (src.includes("wsrv.nl")) {
+        next = "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg";
+      }
+    }
     setStore((s) => {
       s.player.mediaArtwork = next;
     });
