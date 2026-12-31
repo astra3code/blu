@@ -1,4 +1,7 @@
 {
+  "global_trending": "Global Trending",
+  "chart_world": "Global",
+  "refresh_mix": "Refresh recommendations",
   "home_help": "Help & about",
   "home_continue": "Continue listening",
   "home_remaining": "$ left",

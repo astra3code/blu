@@ -4,7 +4,7 @@ const sources = [
   "https://rss.applemarketingtools.com/api/v2/tz/music/most-played/25/songs.json",
 ];
 
-function artwork(raw) {
+export function artwork(raw) {
   if (typeof raw !== "string") return;
   try {
     const url = new URL(raw);

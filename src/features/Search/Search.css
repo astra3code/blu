@@ -969,3 +969,61 @@ dialog.home-help {
     margin-inline-start: auto;
   }
 }
+
+.search {
+  .chart-tabs,
+  .mix-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.45rem;
+  }
+  .chart-tabs {
+    margin-bottom: 0.8rem;
+    button {
+      padding: 0.6rem 1.1rem;
+      min-height: 44px;
+      border-radius: 2rem;
+      background: var(--onBg);
+      &[aria-pressed="true"] {
+        color: var(--bg);
+        background: var(--accent);
+      }
+    }
+  }
+  .mix-tools .ri-refresh-line {
+    min-width: 44px;
+    font-size: 1.12rem;
+  }
+  .listening-home .mix-strip {
+    margin-top: 0.65rem;
+    align-items: start;
+    button {
+      text-align: left;
+      display: grid;
+      min-width: 0;
+      scroll-snap-align: start;
+      gap: 0.2rem;
+      min-height: 44px;
+      outline-offset: -2px;
+      &:hover strong {
+        color: var(--accent);
+      }
+    }
+    img {
+      border-radius: 10%;
+      width: 100%;
+      height: auto;
+      object-fit: cover;
+      aspect-ratio: 1;
+      margin-bottom: 0.4rem;
+    }
+    small {
+      font-size: 0.84rem;
+      color: var(--muted);
+    }
+    &.expanded {
+      grid-auto-flow: row;
+      grid-template-columns: repeat(auto-fill, minmax(min(8rem, 100%), 1fr));
+    }
+  }
+}
