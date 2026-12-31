@@ -18,7 +18,7 @@ Android 8 or newer. Install the repository dependencies from the repository root
 
 The native services manage media notifications, lock-screen playback, audio focus and user-initiated background transfers. Files are copied through the system picker without a broad storage permission. The interface follows the system language for English and Kiswahili.
 
-Run the small JVM checks from the repository root.
+Run the native screen test with `gradle -p android :app:testDebugUnitTest`. The small JVM checks below can also run independently from the repository root.
 
 ```sh
 javac -d android/build/check android/app/src/main/java/site/astrapanel/blu/Track.java android/checks/TrackCheck.java
