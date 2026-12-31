@@ -38,7 +38,10 @@ class Track:
     artist: str
 
     def __post_init__(self):
-        if not re.fullmatch(r"[a-zA-Z0-9_-]{11}|local-[a-f0-9]{32}", self.key):
+        if not re.fullmatch(
+            r"[a-zA-Z0-9_-]{11}|local-[a-f0-9]{32}|nd-[a-f0-9]{16}-[A-Za-z0-9_-]{1,170}",
+            self.key,
+        ):
             raise ValueError("Invalid track ID")
 
     @classmethod
@@ -81,7 +84,7 @@ class Library:
         )
         return [
             t
-            for t in map(lambda row: Track(*row), rows)
+            for t in (Track(*row) for row in rows)
             if kind != "Downloads" or self.file(t).is_file()
         ]
 
@@ -113,7 +116,7 @@ class Library:
     def remove(self, item):
         self.file(item).unlink(missing_ok=True)
         self.record(item, "removed")
-        if item.key.startswith("local-"):
+        if len(item.key) > 11 and item.key.startswith("local-"):
             self.set(item, played=0, favorite=0, later=0)
 
 
@@ -164,7 +167,7 @@ def search(query, custom, cancel):
 
     def parse(data):
         if not isinstance(data, list):
-            raise ValueError
+            raise TypeError
         return [
             Track(row["videoId"], row["title"], row.get("author") or "")
             for row in data
@@ -182,8 +185,12 @@ def search(query, custom, cancel):
     )
 
 
-def stream(item, custom, cancel):
-    if item.key.startswith("local-"):
+def stream(item, custom, cancel, account=None):
+    if len(item.key) > 11 and item.key.startswith("nd-"):
+        if not account:
+            raise ValueError("Connect to Navidrome")
+        return account.stream(item)
+    if len(item.key) > 11 and item.key.startswith("local-"):
         raise FileNotFoundError
 
     def parse(data):
@@ -198,11 +205,13 @@ def stream(item, custom, cancel):
     return lookup("/api/v1/videos/" + item.key, STREAM, custom, parse, cancel)
 
 
-def transfer(item, custom, destination, source, cancel, progress):
+def transfer(item, custom, destination, source, cancel, progress, account=None):
     partial = destination.with_suffix(".part")
     try:
         with (
-            open(source, "rb") if source else response(stream(item, custom, cancel))
+            open(source, "rb")
+            if source
+            else response(stream(item, custom, cancel, account))
         ) as src:
             total = (
                 os.fstat(src.fileno()).st_size

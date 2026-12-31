@@ -12,6 +12,37 @@ import Foundation
     let data = try JSONEncoder().encode(Record(track: linked, favorite: true, status: "Saved"))
     let saved = try JSONDecoder().decode(Record.self, from: data)
     precondition(saved.favorite && saved.status == "Saved" && saved.track == linked)
-    print("Blu catalog and library checks passed")
+    let lyrics = Lyric.parse("[offset:100]\n[00:01.20][00:03.045]A\n[00:02]B")
+    precondition(lyrics.map(\.ms) == [1100, 1900, 2945])
+    let session = try NativeServer(
+      server: "https://example.org/source", user: "me+test", salt: "test", token: "token",
+      suffix: "0123456789abcdef")
+    let privateItem = session.track(id: "folder:42", title: "Private", artist: "Test")!
+    let url = try session.stream(privateItem)
+    let raw = try session.original(privateItem)
+    precondition(privateItem.valid && !privateItem.isPublic && raw == "folder:42")
+    precondition(url.path == "/source/rest/stream.view" && url.absoluteString.contains("me%2Btest"))
+    let imported = Track(id: "local-" + UUID().uuidString, title: "File", artist: "Local")
+    var records = [
+      linked.id: saved, privateItem.id: Record(track: privateItem, favorite: true),
+      imported.id: Record(track: imported, later: true),
+    ]
+    let remote = "abcdefgh124"
+    let sample: Payload = [
+      "meta": ["version": 5, "tracks": 1], "listenLater": [remote],
+      "tracks": [remote: ["title": "Remote"]],
+    ]
+    let plan = try CloudPlan(account: "example", records: records, snapshot: sample)
+    precondition(plan.incoming == 1 && plan.outgoing == 1)
+    let batch = plan.batches()[0]
+    precondition((batch["addedTrackIds"] as? [String]) == [linked.id])
+    let encoded = try JSONSerialization.data(withJSONObject: batch)
+    precondition(!String(decoding: encoded, as: UTF8.self).contains("Private"))
+    plan.apply(to: &records)
+    precondition(records[remote]?.later == true && records[remote]?.track.title == "Remote")
+    precondition(records[imported.id]?.later == true && records[linked.id]?.status == "Saved")
+    let empty: Payload = ["meta": ["version": 5, "tracks": 0]]
+    precondition((try? CloudPlan.lists(empty)) == nil)
+    print("Blu catalog, library, timing, private account and sync checks passed")
   }
 }

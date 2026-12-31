@@ -1,3 +1,4 @@
+import AVKit
 import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
@@ -51,6 +52,7 @@ struct Home: View {
   @State private var importing = false
   @State private var showPlayer = false
   @State private var settings = false
+  @State private var connection: Connection?
   @State private var server = ""
   @State private var removing: Track?
   @State private var compact: NavigationSplitViewColumn = .detail
@@ -93,9 +95,17 @@ struct Home: View {
           } label: {
             Label("Import audio", systemImage: "plus")
           }
-          Button {
-            server = library.server
-            settings = true
+          Menu {
+            Button("Invidious server") {
+              server = library.server
+              settings = true
+            }
+            Button("Sync with Blu web") { connection = .cloud }
+            if library.navidrome == nil {
+              Button("Connect Navidrome") { connection = .navidrome }
+            } else {
+              Button("Disconnect Navidrome") { library.disconnect() }
+            }
           } label: {
             Label("Settings", systemImage: "gearshape")
           }
@@ -106,8 +116,14 @@ struct Home: View {
       query = ""
       submitted = false
     }
+    .onChange(of: library.privateSearch) { _, _ in
+      query = ""
+      submitted = false
+      page = .browse
+    }
+    .sheet(item: $connection) { mode in AccountView(mode: mode).environmentObject(library) }
     .fileImporter(
-      isPresented: $importing, allowedContentTypes: [.audio], allowsMultipleSelection: true
+      isPresented: $importing, allowedContentTypes: [.audio, .movie], allowsMultipleSelection: true
     ) { outcome in
       do {
         let urls = try outcome.get()
@@ -154,10 +170,20 @@ struct Home: View {
     let tracks = items
     return ScrollView {
       LazyVStack(alignment: .leading, spacing: 18) {
+        if page == .browse && library.navidrome != nil {
+          Picker("Search in", selection: $library.privateSearch) {
+            Text("Public").tag(false)
+            Text("Navidrome").tag(true)
+          }.pickerStyle(.segmented)
+        }
         HStack {
           Image(systemName: "magnifyingglass")
-          TextField(page == .browse ? "Search audio or paste a Blu link" : "Filter", text: $query)
-            .textFieldStyle(.plain).onSubmit { if page == .browse { find(query) } }
+          TextField(
+            page == .browse
+              ? (library.privateSearch ? "Search Navidrome" : "Search audio or paste a Blu link")
+              : "Filter", text: $query
+          )
+          .textFieldStyle(.plain).onSubmit { if page == .browse { find(query) } }
           if !query.isEmpty {
             Button {
               query = ""
@@ -251,7 +277,7 @@ struct Home: View {
           } else {
             Button("Save offline") { library.save(t) }
           }
-          if !t.local, let url = URL(string: "https://youtu.be/" + t.id) { ShareLink(item: url) }
+          if t.isPublic, let url = URL(string: "https://youtu.be/" + t.id) { ShareLink(item: url) }
         } label: {
           Image(systemName: "ellipsis").frame(width: 36, height: 42)
         }.accessibilityLabel("More options")
@@ -327,7 +353,7 @@ struct PlayerView: View {
           Spacer()
         }
         if let t = library.current {
-          Art(name: t.title).aspectRatio(1, contentMode: .fit).frame(maxWidth: 290)
+          PlayerPanel(track: t).id(t.id)
           Text(t.title).font(.title2.bold()).lineLimit(2)
           Text(t.artist).foregroundStyle(.secondary)
           VStack {
@@ -403,6 +429,227 @@ struct GenreCover: View {
       Image(decorative: image, scale: 1).resizable().clipShape(RoundedRectangle(cornerRadius: 16))
     } else {
       Art(name: name)
+    }
+  }
+}
+
+enum Connection: String, Identifiable {
+  case navidrome = "Connect Navidrome"
+  case cloud = "Sync with Blu web"
+  var id: String { rawValue }
+}
+
+struct AccountView: View {
+  @EnvironmentObject private var library: Library
+  @Environment(\.dismiss) private var dismiss
+  let mode: Connection
+  @State private var address = ""
+  @State private var user = ""
+  @State private var password = ""
+  @State private var status = ""
+  @State private var plan: CloudPlan?
+  @State private var busy = false
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 18) {
+      Text(mode.rawValue).font(.title2.bold())
+      if let plan {
+        Text("Add \(plan.incoming) here and \(plan.outgoing) to your web library?")
+        Text(
+          "Only public Favorites and Listen later items will be merged. This can restore previously removed items."
+        )
+        .foregroundStyle(.secondary)
+      } else {
+        if mode == .navidrome {
+          TextField("HTTPS server", text: $address)
+          Text("Sign in for this session to search your server and save audio offline.")
+        } else {
+          Text(
+            "Review additions to Favorites and Listen later. Private tracks, files and history stay on this device."
+          )
+        }
+        TextField(mode == .navidrome ? "Username" : "Blu account email", text: $user)
+          .autocorrectionDisabled()
+          #if os(iOS)
+            .textInputAutocapitalization(.never)
+          #endif
+        SecureField("Password", text: $password)
+      }
+      if !status.isEmpty { Text(status).font(.callout).foregroundStyle(Color.rose) }
+      if busy { ProgressView() }
+      HStack {
+        Button("Cancel") { dismiss() }
+        Spacer()
+        Button(plan != nil ? "Merge" : mode == .navidrome ? "Connect" : "Review additions") {
+          perform()
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(
+          plan == nil
+            && (user.isEmpty || password.isEmpty || (mode == .navidrome && address.isEmpty)))
+      }
+    }.padding(24).textFieldStyle(.roundedBorder).disabled(busy).interactiveDismissDisabled(busy)
+      #if os(macOS)
+        .frame(width: 400)
+      #endif
+  }
+
+  private func perform() {
+    busy = true
+    status = ""
+    let name = user.trimmingCharacters(in: .whitespacesAndNewlines)
+    let secret = password
+    password = ""
+    Task { @MainActor in
+      defer { busy = false }
+      do {
+        if let plan {
+          try await library.merge(plan)
+          dismiss()
+        } else if mode == .navidrome {
+          try await library.connect(address, user: name, password: secret)
+          dismiss()
+        } else {
+          let proposal = try await library.review(name, password: secret)
+          if proposal.incoming + proposal.outgoing == 0 {
+            status = "Collections are up to date."
+          } else {
+            plan = proposal
+          }
+        }
+      } catch {
+        status =
+          mode == .navidrome
+          ? "Check the server and your account."
+          : "Could not sync. Check your existing web account and review again."
+        plan = nil
+      }
+    }
+  }
+}
+
+struct PlayerPanel: View {
+  let track: Track
+  @EnvironmentObject private var library: Library
+  @State private var tab = 0
+
+  var body: some View {
+    VStack(spacing: 14) {
+      Picker("View", selection: $tab) {
+        Text("Audio").tag(0)
+        if !track.personal { Text("Video").tag(1) }
+        Text("Lyrics").tag(2)
+      }.pickerStyle(.segmented)
+      switch tab {
+      case 1: Picture(track: track)
+      case 2: Words(track: track)
+      default: Art(name: track.title).aspectRatio(1, contentMode: .fit).frame(maxWidth: 290)
+      }
+    }
+  }
+}
+
+struct Picture: View {
+  @EnvironmentObject private var library: Library
+  let track: Track
+  @State private var movie: AVPlayer?
+  @State private var failed = false
+  var body: some View {
+    Group {
+      if failed {
+        Text("No playable video for this item.").foregroundStyle(.secondary)
+      } else if let movie {
+        VideoPlayer(player: movie).allowsHitTesting(false).accessibilityHidden(true)
+      } else {
+        ProgressView("Preparing video…")
+      }
+    }
+    .aspectRatio(16 / 9, contentMode: .fit).frame(maxWidth: .infinity, minHeight: 140)
+    .clipShape(RoundedRectangle(cornerRadius: 18))
+    .task {
+      do {
+        let url = try await library.movieURL(track)
+        let asset = AVURLAsset(url: url)
+        let video = try await asset.loadTracks(withMediaType: .video)
+        guard !video.isEmpty else { throw URLError(.cannotDecodeContentData) }
+        try Task.checkCancellation()
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+        player.isMuted = true
+        movie = player
+        follow()
+      } catch { if !Task.isCancelled { failed = true } }
+    }
+    .onChange(of: library.seconds) { _, _ in follow() }
+    .onChange(of: library.playing) { _, _ in follow() }
+    .onDisappear {
+      movie?.pause()
+      movie = nil
+    }
+  }
+  private func follow() {
+    guard let movie else { return }
+    if movie.currentItem?.status == .failed {
+      failed = true
+      movie.pause()
+      return
+    }
+    if abs(movie.currentTime().seconds - library.seconds) > 0.65 {
+      movie.seek(to: CMTime(seconds: library.seconds, preferredTimescale: 600))
+    }
+    if library.playing {
+      if movie.timeControlStatus == .paused { movie.play() }
+    } else {
+      movie.pause()
+    }
+  }
+}
+
+struct Words: View {
+  @EnvironmentObject private var library: Library
+  let track: Track
+  @State private var importing = false
+  @State private var lines = [Lyric]()
+  @State private var error = false
+  private var active: Int? { lines.lastIndex { $0.ms <= Int(library.seconds * 1000) } }
+
+  var body: some View {
+    VStack {
+      if !lines.isEmpty {
+        ScrollViewReader { proxy in
+          ScrollView {
+            LazyVStack(alignment: .leading, spacing: 16) {
+              ForEach(lines.indices, id: \.self) { i in
+                Button {
+                  library.seek(Double(lines[i].ms) / 1000)
+                } label: {
+                  Text(lines[i].text).font(.title3.bold())
+                    .foregroundStyle(i == active ? Color.rose : Color.white.opacity(0.7))
+                    .multilineTextAlignment(.leading)
+                }.buttonStyle(.plain).id(i)
+              }
+            }
+          }.frame(height: 220)
+            .onChange(of: active, initial: true) { _, index in
+              if let index { proxy.scrollTo(index, anchor: .center) }
+            }
+        }
+      } else {
+        Text("Import a timed lyrics file for this track.").foregroundStyle(.secondary)
+      }
+      if error { Text("Choose a UTF-8 LRC file under 512 KB with timestamps.").font(.caption) }
+      Button("Import LRC") { importing = true }
+    }
+    .task {
+      let result = await library.lyrics(track)
+      if !Task.isCancelled && lines.isEmpty { lines = result }
+    }
+    .fileImporter(
+      isPresented: $importing, allowedContentTypes: [UTType(filenameExtension: "lrc") ?? .data]
+    ) { result in
+      do {
+        lines = try library.importLyrics(result.get(), for: track)
+        error = false
+      } catch { self.error = true }
     }
   }
 }

@@ -12,7 +12,7 @@ final class Track implements Serializable {
   final String id, title, artist;
 
   Track(String id, String title, String artist) {
-    if (!id.matches("[a-zA-Z0-9_-]{11}|local-[a-f0-9-]{36}"))
+    if (!id.matches("[a-zA-Z0-9_-]{11}|local-[a-f0-9-]{36}|nd-[a-f0-9]{16}-[a-zA-Z0-9_-]{1,170}"))
       throw new IllegalArgumentException("Invalid audio id");
     this.id = id;
     this.title = title;
@@ -20,7 +20,15 @@ final class Track implements Serializable {
   }
 
   boolean local() {
-    return id.length() != 11;
+    return id.length() == 42 && id.startsWith("local-");
+  }
+
+  boolean privateTrack() {
+    return id.length() > 11 && id.startsWith("nd-");
+  }
+
+  boolean publicTrack() {
+    return id.length() == 11;
   }
 
   static Track fromShare(String text) {

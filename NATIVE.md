@@ -1,10 +1,10 @@
-# Blu native previews
+# Blu 1.1 native previews
 
 These are separate applications in the Blu repository. They use system media players or Qt Multimedia, without a browser or a WebView. The website continues to build independently. The applications use the same genre art, link format and Invidious search and streaming contract as the web client.
 
 ## Try the player
 
-1. Use **Import audio** to select a file you own. Blu copies the file into its private application data folder. You can import a browser export by choosing it in the system file picker.
+1. Use **Import audio** to select an audio or video file you own. Videos need an audio track. Blu copies the file into its private application data folder. You can import a browser export by choosing it in the system file picker.
 2. Open **Downloads** and play a saved track. On Android, use **History** inside Downloads to review attempts. On desktop use **History** in the sidebar. On Apple devices choose **Download history**.
 3. Close Blu, disconnect from the network and reopen Downloads. Playback of saved tracks reads the local copy first. Removing a copy does not remove your original file.
 4. Search by artist or title, or paste a Blu link with a track ID in the form `?s=abcdefgh123`. Android can also receive a link from the website using the system Share menu.
@@ -12,13 +12,21 @@ These are separate applications in the Blu repository. They use system media pla
 
 A device has its own library, listening history and file storage. Browser storage is isolated from native applications. A browser export can be imported, but a browser-private offline cache cannot be read directly. Removing the application or clearing application data may remove local files.
 
+## Player and connections
+
+- **Video** follows the position of the current audio, including after a seek. Open it from Now playing or the desktop playback controls. A local video with an audio track can play offline. Opening a public video uses a separate network stream even if its audio is saved. The format depends on the provider and device. Closing the picture keeps the audio playing.
+- **Lyrics** highlights the current line. Select a line to seek. Choose **Import LRC** for a UTF-8 timed text file up to 512 KiB. The file stays paired with that track on this device. Blu reads timestamps like `[01:23.45]`, multiple timestamps on one line, and the LRC offset. For connected Navidrome tracks, Blu can also request synchronized text from the server when you open Lyrics.
+- **Settings → Navidrome** connects to an HTTPS server with a username and password. Use the search selector to switch between that server and public search. Blu keeps the login token in memory for this session. Saved tracks can still play offline after disconnecting. To stream a private track again, reconnect to its original server and account.
+- **Settings → Sync with Blu web** looks for an existing Blu web library and previews how many public items would be added to Favorites and Listen later in each direction. Choose **Merge** to confirm. It can restore previously removed items. It skips imported and Navidrome tracks, download records, files, listening history and other playlists. Sync is manual. Each device needs its own review.
+- The sync client derives the same account identifier locally as the website and sends it to the web service. Treat this identifier as a credential. Public track IDs, titles and authors can be added to the shared catalog. The client checks for changes after review, but the service has no atomic compare-and-swap for a collection. Avoid editing lists on another device during a merge. Retry after a failed transfer to review outstanding additions.
+
 ## Android
 
 Android 8 or newer. Install the repository dependencies from the repository root with `bun install` to make the existing Remix Icon font available. Open `android` in Android Studio with JDK 17 or later, SDK 36 and Gradle 8.13. Run the app target or build with `gradle -p android :app:assembleDebug`. The debug package has a separate identifier ending in `.preview`. Configure your own signing identity for distribution.
 
 The native services manage media notifications, lock-screen playback, audio focus and user-initiated background transfers. Files are copied through the system picker without a broad storage permission. The interface follows the system language for English and Kiswahili.
 
-Run the native screen test with `gradle -p android :app:testDebugUnitTest`. The small JVM checks below can also run independently from the repository root.
+Run the native screen, player and sync tests with `gradle -p android :app:testDebugUnitTest`. The small JVM checks below can also run independently from the repository root.
 
 ```sh
 javac -d android/build/check android/app/src/main/java/site/astrapanel/blu/Track.java android/checks/TrackCheck.java
@@ -29,7 +37,7 @@ java -ea -cp android/build/check site.astrapanel.blu.TrackCheck
 
 Open `apple/Blu.xcodeproj` with Xcode 16 or later. Select the Blu target and an iOS 17+ simulator or macOS 14+ destination. For a physical iPhone, choose an Apple development team and an available application identifier. The target uses SwiftUI, AVPlayer, media commands, the system document importer and private Application Support storage. App Store branding, provisioning and release signing remain separate release tasks.
 
-Run the portable link, validation and persistence checks with Swift 6.
+Run the portable link, timing, account, merge and persistence checks with Swift 6.
 
 ```sh
 swiftc apple/Blu/Catalog.swift apple/Checks.swift -o /tmp/blu-checks
@@ -54,4 +62,4 @@ Use Ctrl+O for file import and Ctrl+F for search. The Linux preview was built fo
 - Streaming and online search require a working provider. Public providers receive search queries or track identifiers when requested. Choose a custom HTTPS Invidious origin in settings to use that origin for lookups. Media URLs returned by a provider may use another HTTPS host. Local playback does not need a provider.
 - Only completed transfers enter the saved list. An interrupted attempt can be retried. File import retries require selecting the original again. Keep the app open while downloading on desktop and Apple devices. Android uses a foreground transfer service.
 - Format support depends on the platform. The Apple client selects MPEG audio or MP4 audio and may be unable to play a WebM export. Use a compatible local file, such as AAC in M4A, MP3 or WAV.
-- These previews focus on audio. Advanced web features including video, synchronized lyrics, cloud collections and Navidrome are still available through the website. The native apps do not sync libraries with the website or each other. The Apple and desktop interfaces are currently in English.
+- The Apple and desktop interfaces are currently in English. The preview includes no automatic cloud sync, public lyrics lookup or offline public video download. The website and each native application manage their own copies of files.

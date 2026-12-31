@@ -52,7 +52,14 @@ final class Catalog {
   }
 
   static HttpURLConnection open(String url, int timeout) throws IOException {
+    return open(url, timeout, true);
+  }
+
+  private static HttpURLConnection open(String url, int timeout, boolean redirects)
+      throws IOException {
     HttpURLConnection conn = (HttpURLConnection) secure(url).openConnection();
+    conn.setInstanceFollowRedirects(redirects);
+    conn.setUseCaches(false);
     conn.setConnectTimeout(5000);
     conn.setReadTimeout(timeout);
     conn.setRequestProperty("Accept-Encoding", "identity");
@@ -65,8 +72,12 @@ final class Catalog {
     }
   }
 
-  private static String json(String url) throws IOException {
-    HttpURLConnection conn = open(url, 6500);
+  static String json(String url) throws IOException {
+    return json(url, true);
+  }
+
+  static String json(String url, boolean redirects) throws IOException {
+    HttpURLConnection conn = open(url, 6500, redirects);
     try (InputStream in = conn.getInputStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
       byte[] chunk = new byte[8192];
@@ -102,9 +113,61 @@ final class Catalog {
     throw new IOException("No search provider available");
   }
 
+  static String video(Context c, Track t) throws IOException {
+    if (t.local()) {
+      File local = Library.get(c).audio(t);
+      if (local.isFile()) return local.getAbsolutePath();
+    }
+    if (!t.publicTrack()) throw new IOException();
+    for (String server : servers(c, STREAM)) {
+      if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+      try {
+        JSONObject data = new JSONObject(json(server + "/api/v1/videos/" + t.id));
+        String best = videoFormat(data);
+        if (best != null) return best;
+      } catch (JSONException | IOException ignored) {
+      }
+    }
+    throw new IOException("No video");
+  }
+
+  static String videoFormat(JSONObject data) {
+    int score = -1;
+    String result = null;
+    for (String key : new String[] {"adaptiveFormats", "formatStreams"}) {
+      JSONArray formats = data.optJSONArray(key);
+      if (formats == null) continue;
+      for (int i = 0; i < formats.length(); i++) {
+        JSONObject f = formats.optJSONObject(i);
+        if (f == null || !f.optString("type").startsWith("video/")) continue;
+        String url = f.optString("url");
+        try {
+          secure(url);
+        } catch (IOException invalid) {
+          continue;
+        }
+        int height = f.optInt("height", 0);
+        if (height == 0)
+          try {
+            height =
+                Integer.parseInt(f.optString("qualityLabel", f.optString("quality")).split("p")[0]);
+          } catch (Exception ignored) {
+          }
+        int rank = height > 720 ? 1 : Math.max(2, height);
+        if (f.optString("type").startsWith("video/mp4") && height <= 720) rank += 800;
+        if (rank > score) {
+          score = rank;
+          result = url;
+        }
+      }
+    }
+    return result;
+  }
+
   // Same stream contract as the site. Never resolve metadata from this endpoint.
   static String stream(Context c, Track track) throws IOException {
     if (track.local()) throw new IOException("Local file missing");
+    if (track.privateTrack()) return Navidrome.require(track).stream(track);
     for (String server : servers(c, STREAM)) {
       if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
       try {

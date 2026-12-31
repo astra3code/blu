@@ -1,4 +1,5 @@
 import AVFoundation
+import CryptoKit
 import MediaPlayer
 import SwiftUI
 import UniformTypeIdentifiers
@@ -16,6 +17,14 @@ import UniformTypeIdentifiers
   @Published var results = [Track]()
   @Published var searching = false
   @Published var server = UserDefaults.standard.string(forKey: "server") ?? ""
+  @Published private(set) var navidrome: NativeServer?
+  @Published var privateSearch = false {
+    didSet {
+      lookup?.cancel()
+      searching = false
+      results = []
+    }
+  }
   private let player = AVPlayer()
   private var cursor = 0
   private var playback: Task<Void, Never>?
@@ -91,6 +100,10 @@ import UniformTypeIdentifiers
     var row = records[t.id] ?? Record(track: t)
     change(&row)
     records[t.id] = row
+    persist()
+  }
+
+  private func persist() {
     do { try JSONEncoder().encode(records).write(to: index, options: .atomic) } catch {
       message = "Could not save the library. Check your available storage."
     }
@@ -110,7 +123,13 @@ import UniformTypeIdentifiers
     searching = true
     lookup = Task {
       do {
-        let found = try await Catalog.search(query, server: server)
+        let found: [Track]
+        if privateSearch {
+          guard let navidrome else { throw URLError(.userAuthenticationRequired) }
+          found = try await navidrome.search(query)
+        } else {
+          found = try await Catalog.search(query, server: server)
+        }
         try Task.checkCancellation()
         results = found
       } catch {
@@ -119,6 +138,93 @@ import UniformTypeIdentifiers
       }
       searching = false
     }
+  }
+
+  private func resolve(_ t: Track) async throws -> URL {
+    if t.personal {
+      guard let navidrome else { throw URLError(.userAuthenticationRequired) }
+      return try navidrome.stream(t)
+    }
+    return try await Catalog.stream(t, server: server)
+  }
+
+  private func identifier(_ value: String) -> String {
+    SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+  }
+
+  func connect(_ address: String, user: String, password: String) async throws {
+    var server = address.trimmingCharacters(in: .whitespacesAndNewlines)
+    while server.hasSuffix("/") { server.removeLast() }
+    let salt = UUID().uuidString.replacingOccurrences(of: "-", with: "")
+    // The Subsonic protocol specifies this token for legacy server compatibility.
+    let token = Insecure.MD5.hash(data: Data((password + salt).utf8)).map {
+      String(format: "%02x", $0)
+    }.joined()
+    let account = try NativeServer(
+      server: server, user: user, salt: salt, token: token,
+      suffix: String(identifier(server + "\n" + user).prefix(16)))
+    _ = try await account.call("ping")
+    try Task.checkCancellation()
+    navidrome = account
+    privateSearch = true
+  }
+
+  func disconnect() {
+    navidrome = nil
+    privateSearch = false
+    if let t = current, t.personal && file(t) == nil {
+      playback?.cancel()
+      pause()
+      observation = nil
+      player.replaceCurrentItem(with: nil)
+      loading = false
+      current = nil
+      MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+    }
+    for row in records.values where row.track.personal && work[row.track.id] != nil {
+      cancel(row.track)
+    }
+  }
+
+  func review(_ user: String, password: String) async throws -> CloudPlan {
+    let id = identifier(
+      user.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() + "|" + password)
+    return try await CloudPlan.review(id, records)
+  }
+  func merge(_ plan: CloudPlan) async throws {
+    try await plan.push()
+    plan.apply(to: &records)
+    try JSONEncoder().encode(records).write(to: index, options: .atomic)
+  }
+
+  func movieURL(_ t: Track) async throws -> URL {
+    if t.local, let url = file(t) { return url }
+    return try await Catalog.video(t, server: server)
+  }
+
+  private func textFile(_ t: Track) -> URL { root.appendingPathComponent(t.id + ".lrc") }
+
+  func lyrics(_ t: Track) async -> [Lyric] {
+    if let text = try? String(contentsOf: textFile(t), encoding: .utf8) {
+      return Lyric.parse(text)
+    }
+    if t.personal, let navidrome {
+      return (try? await navidrome.lyrics(t)) ?? []
+    }
+    return []
+  }
+  func importLyrics(_ url: URL, for t: Track) throws -> [Lyric] {
+    let granted = url.startAccessingSecurityScopedResource()
+    defer { if granted { url.stopAccessingSecurityScopedResource() } }
+    let file = try FileHandle(forReadingFrom: url)
+    defer { try? file.close() }
+    guard let data = try file.read(upToCount: 524289), data.count <= 524288,
+      let text = String(data: data, encoding: .utf8)
+    else { throw URLError(.cannotDecodeContentData) }
+    let lines = Lyric.parse(text)
+    guard !lines.isEmpty else { throw URLError(.cannotParseResponse) }
+    try data.write(to: textFile(t), options: .atomic)
+    return lines
   }
 
   func bookmark() {
@@ -149,7 +255,7 @@ import UniformTypeIdentifiers
         if let cached = file(t) {
           source = cached
         } else {
-          source = try await Catalog.stream(t, server: server)
+          source = try await resolve(t)
         }
         try Task.checkCancellation()
         let item = AVPlayerItem(url: source)
@@ -309,7 +415,7 @@ import UniformTypeIdentifiers
     }
     progress[t.id] = "Preparing…"
     work[t.id] = Task {
-      let ext = source?.pathExtension.lowercased() ?? "m4a"
+      let ext = source?.pathExtension.lowercased() ?? (t.personal ? "mp3" : "m4a")
       let name = t.id + "." + ext
       let partial = root.appendingPathComponent("partial-" + name)
       defer {
@@ -327,7 +433,7 @@ import UniformTypeIdentifiers
             try FileManager.default.copyItem(at: source, to: partial)
           }.value
         } else {
-          let url = try await Catalog.stream(t, server: server)
+          let url = try await resolve(t)
           try Task.checkCancellation()
           try await download(url, to: partial, for: t)
         }

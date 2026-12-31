@@ -59,4 +59,35 @@
     <string name="remove_later">Remove from Listen later</string>
     <string name="share">Share</string>
     <string name="filter">Search downloads</string>
+
+    <string name="video_title">Video</string>
+    <string name="lyrics">Lyrics</string>
+    <string name="close">Close</string>
+    <string name="import_lrc">Import LRC</string>
+    <string name="video_missing">No playable video for this item. Audio stays available.</string>
+    <string name="lyrics_hint">Import a timed .lrc file for this track. Tap a line to jump to it.</string>
+    <string name="bad_lrc">Choose a UTF-8 .lrc file with timestamps, up to 512 KB.</string>
+    <string name="lyrics_saved">Lyrics saved for this track</string>
+    <string name="private_hint">Search your Navidrome library</string>
+    <string name="public_search">Public search</string>
+    <string name="nd_search">Search Navidrome</string>
+    <string name="connections">Connections</string>
+    <string name="connect_first">Reconnect to Navidrome in Settings.</string>
+    <string name="nd_url">HTTPS server URL</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="email">Email</string>
+    <string name="nd_hint">Connect to your HTTPS server for this session. Your password is never saved.</string>
+    <string name="connect_server">Connect</string>
+    <string name="disconnect">Disconnect Navidrome</string>
+    <string name="invalid_login">Check your account details.</string>
+    <string name="nd_failed">Check the HTTPS server and your Navidrome account.</string>
+    <string name="cloud">Sync with Blu web</string>
+    <string name="cloud_hint">Use your existing website account. Review additions to Favorites and Listen later. Private files, downloads and history stay on this device.</string>
+    <string name="review">Review</string>
+    <string name="merge_summary">Add %1$d items here and %2$d to the web library? Sync only adds items. It can bring back previously removed items.</string>
+    <string name="merge">Merge</string>
+    <string name="merged">Collections merged</string>
+    <string name="up_to_date">Collections are up to date</string>
+    <string name="sync_failed">Check your existing Blu web account and connection, then review again.</string>
 </resources>

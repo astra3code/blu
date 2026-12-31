@@ -46,6 +46,10 @@ public final class MainActivity extends Activity implements Icons {
   private List<Track> results = new ArrayList<>();
   private Future<?> task;
   private int searchId;
+  private boolean privateSearch;
+  private Track lyricsTarget;
+  private PlayerExtras extras;
+  private boolean syncing, connecting;
   private final ServiceConnection connection =
       new ServiceConnection() {
         public void onServiceConnected(ComponentName n, IBinder b) {
@@ -94,6 +98,8 @@ public final class MainActivity extends Activity implements Icons {
       last = state.getInt("last", browse);
       section = state.getInt("section", favorites);
       attempts = state.getBoolean("attempts");
+      lyricsTarget = (Track) state.getSerializable("lyricsTarget");
+      privateSearch = state.getBoolean("privateSearch");
       query = state.getString("query", "");
       if (page == search && !query.isEmpty()) find(query);
     } else if (!Catalog.online(this) && !db.saved().isEmpty()) page = downloads;
@@ -110,6 +116,8 @@ public final class MainActivity extends Activity implements Icons {
     s.putInt("section", section);
     s.putBoolean("attempts", attempts);
     s.putString("query", query);
+    s.putBoolean("privateSearch", privateSearch);
+    s.putSerializable("lyricsTarget", lyricsTarget);
   }
 
   @Override
@@ -122,6 +130,7 @@ public final class MainActivity extends Activity implements Icons {
 
   @Override
   protected void onStop() {
+    if (extras != null) extras.dismiss();
     Downloads.changed = null;
     main.removeCallbacks(tick);
     super.onStop();
@@ -151,6 +160,8 @@ public final class MainActivity extends Activity implements Icons {
     if (Intent.ACTION_SEND.equals(i.getAction())) {
       String shared = i.getStringExtra(Intent.EXTRA_TEXT);
       if (shared != null) {
+        privateSearch = false;
+        resetSearch();
         page = search;
         query = shared.substring(0, Math.min(400, shared.length()));
         Track t = Track.fromShare(query);
@@ -452,7 +463,15 @@ public final class MainActivity extends Activity implements Icons {
     if (query.isEmpty()) return;
     if (task != null) task.cancel(true);
     int id = ++searchId;
-    Track shared = Track.fromShare(query);
+    Navidrome account = privateSearch ? Navidrome.session : null;
+    if (privateSearch && account == null) {
+      busy = false;
+      problem = connect_first;
+      results = new ArrayList<>();
+      go(search);
+      return;
+    }
+    Track shared = privateSearch ? null : Track.fromShare(query);
     results = shared == null ? new ArrayList<>() : Collections.singletonList(shared);
     problem = 0;
     busy = shared == null;
@@ -464,7 +483,7 @@ public final class MainActivity extends Activity implements Icons {
             () -> {
               List<Track> found = null;
               try {
-                found = Catalog.search(this, value);
+                found = account == null ? Catalog.search(this, value) : account.search(value);
               } catch (Exception ignored) {
               }
               List<Track> rows = found;
@@ -479,9 +498,40 @@ public final class MainActivity extends Activity implements Icons {
             });
   }
 
+  private void resetSearch() {
+    if (task != null) task.cancel(true);
+    searchId++;
+    results = new ArrayList<>();
+    query = "";
+    busy = false;
+    problem = 0;
+  }
+
+  private void source(boolean personal) {
+    privateSearch = personal;
+    resetSearch();
+    go(search);
+  }
+
   private void searchView() {
+    if (Navidrome.session != null || privateSearch) {
+      LinearLayout sources = row();
+      sources.addView(button(s(public_search), !privateSearch, () -> source(false)), flex());
+      sources.addView(new Space(this), dp(8), 1);
+      sources.addView(
+          button(
+              "Navidrome",
+              privateSearch,
+              () -> {
+                if (Navidrome.session == null) connect(true);
+                else source(true);
+              }),
+          flex());
+      body.addView(sources);
+      space(body, 10);
+    }
     LinearLayout line = row();
-    EditText box = input(query, search_hint);
+    EditText box = input(query, privateSearch ? private_hint : search_hint);
     line.addView(box, flex());
     line.addView(icon(SEARCH, search, () -> find(box.getText().toString())));
     box.setOnEditorActionListener(
@@ -494,6 +544,10 @@ public final class MainActivity extends Activity implements Icons {
     if (query.isEmpty()) {
       box.requestFocus();
       box.post(() -> getSystemService(InputMethodManager.class).showSoftInput(box, 0));
+      if (privateSearch) {
+        note(s(private_hint));
+        return;
+      }
       for (String phrase :
           new String[] {"Bongo Flava", "Afrobeats", "Amapiano", "Kiswahili podcast"}) {
         body.addView(button(phrase, false, () -> find(phrase)));
@@ -694,7 +748,7 @@ public final class MainActivity extends Activity implements Icons {
             toast(added);
           }
         });
-    if (!t.local()) {
+    if (t.publicTrack()) {
       choices.add(s(share));
       actions.add(
           () ->
@@ -736,7 +790,10 @@ public final class MainActivity extends Activity implements Icons {
             .addCategory(Intent.CATEGORY_OPENABLE)
             .setType("*/*")
             .putExtra(
-                Intent.EXTRA_MIME_TYPES, new String[] {"audio/*", "video/webm", "application/ogg"})
+                Intent.EXTRA_MIME_TYPES,
+                new String[] {
+                  "audio/*", "video/mp4", "video/webm", "video/quicktime", "application/ogg"
+                })
             .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
         7);
   }
@@ -744,6 +801,29 @@ public final class MainActivity extends Activity implements Icons {
   @Override
   public void onActivityResult(int request, int result, Intent data) {
     super.onActivityResult(request, result, data);
+    if (request == 9) {
+      Track target = lyricsTarget;
+      lyricsTarget = null;
+      if (target == null || result != RESULT_OK || data == null) return;
+      io.submit(
+          () -> {
+            try {
+              PlayerExtras.importLyrics(this, target, data.getData());
+              main.post(
+                  () -> {
+                    if (isDestroyed()) return;
+                    if (player != null
+                        && player.track != null
+                        && player.track.id.equals(target.id)
+                        && hasWindowFocus()) showExtra(false);
+                    else toast(lyrics_saved);
+                  });
+            } catch (Exception e) {
+              main.post(() -> toast(bad_lrc));
+            }
+          });
+      return;
+    }
     if (request != 7 || result != RESULT_OK || data == null) return;
     askNotifications();
     ClipData clip = data.getClipData();
@@ -764,7 +844,191 @@ public final class MainActivity extends Activity implements Icons {
     go(downloads);
   }
 
+  private void showExtra(boolean watch) {
+    if (player == null || player.track == null) return;
+    extras =
+        new PlayerExtras(
+            this,
+            player,
+            io,
+            watch,
+            t -> {
+              lyricsTarget = t;
+              startActivityForResult(
+                  new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                      .setType("*/*")
+                      .addCategory(Intent.CATEGORY_OPENABLE),
+                  9);
+            });
+    extras.show();
+  }
+
+  private void connect(boolean personal) {
+    LinearLayout form = column();
+    pad(form, 20, 12);
+    EditText url = input("", nd_url),
+        name = input("", personal ? username : email),
+        pass = input("", password);
+    pass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    pass.setSaveEnabled(false);
+    name.setInputType(
+        InputType.TYPE_CLASS_TEXT
+            | (personal
+                ? InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                : InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS));
+    url.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+    if (personal) {
+      form.addView(url);
+      space(form, 10);
+    }
+    form.addView(name);
+    space(form, 10);
+    form.addView(pass);
+    new AlertDialog.Builder(this)
+        .setTitle(personal ? "Navidrome" : s(cloud))
+        .setMessage(personal ? nd_hint : cloud_hint)
+        .setView(form)
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(
+            personal ? connect_server : review,
+            (d, i) -> {
+              String user = name.getText().toString().trim(),
+                  secret = pass.getText().toString(),
+                  address = url.getText().toString().trim();
+              pass.setText("");
+              if (secret.isEmpty()
+                  || user.isEmpty()
+                  || (!personal && !android.util.Patterns.EMAIL_ADDRESS.matcher(user).matches())) {
+                toast(invalid_login);
+                return;
+              }
+              if (personal) connectServer(address, user, secret);
+              else reviewSync(Cloud.account(user, secret));
+            })
+        .show();
+  }
+
+  private void connectServer(String address, String user, String secret) {
+    if (connecting) return;
+    connecting = true;
+    refresh();
+    io.submit(
+        () -> {
+          try {
+            Navidrome connection = new Navidrome(address, user, secret);
+            connection.ping();
+            main.post(
+                () -> {
+                  if (isDestroyed()) return;
+                  connecting = false;
+                  Navidrome.session = connection;
+                  if (page == settings || page == search) source(true);
+                });
+          } catch (Exception e) {
+            main.post(
+                () -> {
+                  connecting = false;
+                  if (!isDestroyed()) {
+                    toast(nd_failed);
+                    refresh();
+                  }
+                });
+          }
+        });
+  }
+
+  private void reviewSync(String account) {
+    if (syncing) return;
+    syncing = true;
+    refresh();
+    io.submit(
+        () -> {
+          try {
+            Cloud plan = new Cloud(db, account, Cloud::request);
+            main.post(
+                () -> {
+                  syncing = false;
+                  if (isDestroyed() || page != settings) return;
+                  refresh();
+                  if (plan.imports + plan.exports == 0) {
+                    toast(up_to_date);
+                    return;
+                  }
+                  new AlertDialog.Builder(this)
+                      .setTitle(cloud)
+                      .setMessage(getString(merge_summary, plan.imports, plan.exports))
+                      .setNegativeButton(android.R.string.cancel, null)
+                      .setPositiveButton(
+                          merge,
+                          (d, i) -> {
+                            syncing = true;
+                            refresh();
+                            io.submit(
+                                () -> {
+                                  try {
+                                    plan.merge();
+                                    main.post(() -> syncResult(merged));
+                                  } catch (Exception e) {
+                                    main.post(() -> syncResult(sync_failed));
+                                  }
+                                });
+                          })
+                      .show();
+                });
+          } catch (Exception e) {
+            main.post(() -> syncResult(sync_failed));
+          }
+        });
+  }
+
+  private void syncResult(int result) {
+    syncing = false;
+    if (!isDestroyed()) {
+      toast(result);
+      if (page == settings) refresh();
+    }
+  }
+
   private void settingsView() {
+    body.addView(text(s(connections), 20, INK));
+    space(body, 12);
+    body.addView(
+        button(
+            s(syncing ? preparing : cloud),
+            false,
+            () -> {
+              if (!syncing) connect(false);
+            }));
+    space(body, 8);
+    if (Navidrome.session == null)
+      body.addView(
+          button(
+              connecting ? s(preparing) : "Navidrome",
+              false,
+              () -> {
+                if (!connecting) connect(true);
+              }));
+    else {
+      body.addView(button(s(nd_search), true, () -> source(true)));
+      space(body, 8);
+      body.addView(
+          button(
+              s(disconnect),
+              false,
+              () -> {
+                Navidrome.session = null;
+                if (privateSearch) {
+                  privateSearch = false;
+                  resetSearch();
+                }
+                if (player != null
+                    && player.track != null
+                    && player.track.privateTrack()
+                    && !db.audio(player.track).exists()) player.stop();
+                refresh();
+              }));
+    }
+    heading(playback);
     Switch historySwitch = new Switch(this);
     historySwitch.setText(remember);
     historySwitch.setTextColor(INK);
@@ -837,7 +1101,7 @@ public final class MainActivity extends Activity implements Icons {
     Track t = player.track;
     int width = getResources().getConfiguration().screenWidthDp;
     int height = getResources().getConfiguration().screenHeightDp;
-    int size = Math.max(136, Math.min(380, Math.min(width - 82, height - 372)));
+    int size = Math.max(136, Math.min(380, Math.min(width - 82, height - 430)));
     ImageView cover = cover(t, size);
     LinearLayout center = row();
     center.setGravity(Gravity.CENTER);
@@ -918,6 +1182,14 @@ public final class MainActivity extends Activity implements Icons {
             }),
         flex());
     body.addView(actions);
+    space(body, 10);
+    LinearLayout tools = row();
+    tools.addView(button(s(lyrics), false, () -> showExtra(false)), flex());
+    if (!t.privateTrack()) {
+      tools.addView(new Space(this), dp(8), 1);
+      tools.addView(button(s(video_title), false, () -> showExtra(true)), flex());
+    }
+    body.addView(tools);
   }
 
   private final Runnable tick =

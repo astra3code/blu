@@ -43,6 +43,10 @@ public final class Playback extends Service {
     return new Connection();
   }
 
+  boolean isPlaying() {
+    return playing;
+  }
+
   boolean active() {
     return playing || loading;
   }

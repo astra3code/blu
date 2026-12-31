@@ -59,4 +59,35 @@
     <string name="remove_later">Ondoa kwenye Sikiliza baadaye</string>
     <string name="share">Shiriki</string>
     <string name="filter">Tafuta vipakuliwa</string>
+
+    <string name="video_title">Video</string>
+    <string name="lyrics">Maneno</string>
+    <string name="close">Funga</string>
+    <string name="import_lrc">Leta LRC</string>
+    <string name="video_missing">Video haipatikani. Sauti bado inapatikana.</string>
+    <string name="lyrics_hint">Leta faili la .lrc lenye muda. Gusa mstari ili kurukia sehemu hiyo.</string>
+    <string name="bad_lrc">Chagua faili la UTF-8 .lrc lenye muda lisilozidi KB 512.</string>
+    <string name="lyrics_saved">Maneno yamehifadhiwa</string>
+    <string name="private_hint">Tafuta katika maktaba ya Navidrome</string>
+    <string name="public_search">Utafutaji wa umma</string>
+    <string name="nd_search">Tafuta Navidrome</string>
+    <string name="connections">Miunganisho</string>
+    <string name="connect_first">Unganisha tena Navidrome katika Mipangilio.</string>
+    <string name="nd_url">Anwani ya seva ya HTTPS</string>
+    <string name="username">Jina la mtumiaji</string>
+    <string name="password">Nenosiri</string>
+    <string name="email">Barua pepe</string>
+    <string name="nd_hint">Unganisha seva yako ya HTTPS kwa kipindi hiki. Nenosiri halihifadhiwi.</string>
+    <string name="connect_server">Unganisha</string>
+    <string name="disconnect">Tenganisha Navidrome</string>
+    <string name="invalid_login">Kagua taarifa zako.</string>
+    <string name="nd_failed">Kagua seva ya HTTPS na akaunti yako ya Navidrome.</string>
+    <string name="cloud">Sawazisha na Blu ya wavuti</string>
+    <string name="cloud_hint">Tumia akaunti yako ya tovuti. Kagua Vipendwa na Sikiliza baadaye. Faili binafsi, vipakuliwa na historia vitabaki hapa.</string>
+    <string name="review">Kagua</string>
+    <string name="merge_summary">Ongeza vipengee %1$d hapa na %2$d kwenye wavuti? Hii inaweza kurejesha vipengee vilivyoondolewa.</string>
+    <string name="merge">Unganisha</string>
+    <string name="merged">Mikusanyiko imeunganishwa</string>
+    <string name="up_to_date">Mikusanyiko imesasishwa</string>
+    <string name="sync_failed">Kagua akaunti ya Blu na muunganisho wako, kisha ujaribu tena.</string>
 </resources>

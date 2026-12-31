@@ -2,6 +2,7 @@
 
 import sys
 import time
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
@@ -17,13 +18,18 @@ from PySide6.QtGui import (
     QShortcut,
 )
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
+    QDialog,
     QFileDialog,
+    QFormLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
     QLineEdit,
+    QListWidget,
     QMainWindow,
     QMenu,
     QMessageBox,
@@ -35,6 +41,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from connections import Cloud, Navidrome, timed_text, video
 from library import Library, Track, check_url, search, stream, transfer
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -99,6 +106,8 @@ class Blu(QMainWindow):
         super().__init__()
         self.settings = QSettings("Blu", "Desktop")
         self.db = Library(folder)
+        self.account = None
+        self.merging = False
         self.server = self.settings.value("server", "")
         self.pool = ThreadPoolExecutor(4)
         self.audio_clock = QTimer(self)
@@ -117,6 +126,7 @@ class Blu(QMainWindow):
         self.resize(1120, 760)
         self.setStyleSheet(STYLE)
         self.sheet = QPixmap(str(ROOT / "src/features/Search/covers.webp"))
+        self.restore_position = False
         self.audio = QMediaPlayer(self)
         self.output = QAudioOutput(self)
         self.audio.setAudioOutput(self.output)
@@ -175,7 +185,15 @@ class Blu(QMainWindow):
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search audio or paste a Blu link")
         self.search.returnPressed.connect(lambda: self.find(self.search.text()))
-        center.addWidget(self.search)
+        top = panel(center, True)
+        top.addWidget(self.search, 1)
+        self.sources = QComboBox()
+        self.sources.addItems(["Public search", "Navidrome"])
+        self.sources.hide()
+        self.sources.currentIndexChanged.connect(self.switch_source)
+        top.addWidget(self.sources)
+        top.addWidget(button("Lyrics", lambda: self.extras(False)))
+        top.addWidget(button("Video", lambda: self.extras(True)))
         self.notice = label("", "dim")
         self.notice.setWordWrap(True)
         center.addWidget(self.notice)
@@ -221,7 +239,7 @@ class Blu(QMainWindow):
             try:
                 value = fn(event)
                 error = None
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - Qt workers report all failures on the UI thread
                 value, error = None, exc
             self.result.emit(done, value, error)
 
@@ -252,7 +270,13 @@ class Blu(QMainWindow):
             if self.page == "Search":
                 self.show_page("Search")
 
-        event = self.run(lambda cancel: search(query, self.server, cancel), done)
+        account = self.account if self.sources.currentIndex() == 1 else None
+        event = self.run(
+            lambda cancel: (
+                account.search(query) if account else search(query, self.server, cancel)
+            ),
+            done,
+        )
         self.search_task = event
 
     def resizeEvent(self, event):
@@ -386,7 +410,284 @@ class Blu(QMainWindow):
         self.db.set(item, **{flag: 0 if self.db.get(item, flag) else time.time_ns()})
         self.show_page(self.page)
 
+    def switch_source(self):
+        if self.search_task:
+            self.search_task.set()
+        self.results = []
+        self.search.clear()
+        self.search.setPlaceholderText(
+            "Search Navidrome"
+            if self.sources.currentIndex()
+            else "Search audio or paste a Blu link"
+        )
+        if self.page == "Search":
+            self.show_page("Browse")
+        self.search.setFocus()
+
     def preferences(self):
+        menu = QMenu(self)
+        menu.addAction("Invidious server", self.provider)
+        menu.addAction("Sync with Blu web", lambda: self.credentials(False))
+        if self.account:
+            menu.addAction("Disconnect Navidrome", self.disconnect_server)
+        else:
+            menu.addAction("Connect Navidrome", lambda: self.credentials(True))
+        menu.exec(self.cursor().pos())
+
+    def disconnect_server(self):
+        self.sources.setCurrentIndex(0)
+        self.sources.hide()
+        self.account = None
+        if (
+            self.current
+            and len(self.current.key) > 11
+            and self.current.key.startswith("nd-")
+        ):
+            if self.play_task:
+                self.play_task.set()
+            self.audio.setSource(QUrl())
+        self.notice.setText("Navidrome disconnected.")
+
+    def credentials(self, personal):
+        if self.merging:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Navidrome" if personal else "Sync with Blu web")
+        form = QFormLayout(dialog)
+        address, user, password = QLineEdit(), QLineEdit(), QLineEdit()
+        password.setEchoMode(QLineEdit.Password)
+        if personal:
+            form.addRow("HTTPS server", address)
+        form.addRow("Username" if personal else "Account email", user)
+        form.addRow("Password", password)
+        form.addRow(
+            label(
+                "Sign in for this session."
+                if personal
+                else "Review Favorites and Listen later additions. Files and history stay here.",
+                "dim",
+            )
+        )
+        form.addRow(
+            button("Connect" if personal else "Review additions", dialog.accept, "cta")
+        )
+        if not dialog.exec():
+            password.clear()
+            dialog.deleteLater()
+            return
+        try:
+            if not user.text().strip() or not password.text():
+                raise ValueError
+            if personal:
+                account = Navidrome(
+                    address.text().strip(), user.text().strip(), password.text()
+                )
+
+                def connected(_, error):
+                    if error:
+                        self.notice.setText(
+                            "Connection failed. Check your server and account."
+                        )
+                        return
+                    self.account = account
+                    self.sources.show()
+                    self.sources.setCurrentIndex(1)
+                    self.notice.setText("Connected to Navidrome")
+
+                self.notice.setText("Connecting…")
+                self.run(lambda _: account.call("ping"), connected)
+            else:
+                plan = Cloud(self.db, user.text(), password.text())
+                self.merging = True
+
+                def finish(_, error):
+                    self.merging = False
+                    if error:
+                        self.notice.setText(
+                            "Sync failed. Check your web account and review again."
+                        )
+                        return
+                    plan.apply(self.db)
+                    self.show_page(self.page)
+                    self.notice.setText("Collections merged.")
+
+                def review(counts, error):
+                    if error:
+                        finish(None, error)
+                        return
+                    if counts == (0, 0):
+                        self.notice.setText("Collections are up to date.")
+                        self.merging = False
+                        return
+                    if (
+                        QMessageBox.question(
+                            self,
+                            "Merge collections",
+                            f"Add {counts[0]} here and {counts[1]} to the web library? This can restore removed items.",
+                        )
+                        != QMessageBox.Yes
+                    ):
+                        self.merging = False
+                        self.notice.clear()
+                        return
+                    self.run(lambda _: plan.push(), finish)
+
+                self.notice.setText("Checking collections…")
+                self.run(lambda _: plan.read(), review)
+        except ValueError:
+            self.notice.setText("Check your account and server details.")
+        finally:
+            password.clear()
+            dialog.deleteLater()
+
+    def extras(self, watch):
+        t = self.current
+        if not t:
+            self.notice.setText("Choose a track first.")
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(t.title)
+        dialog.resize(690, 460)
+        layout = QVBoxLayout(dialog)
+        heading = label(t.title, "section")
+        heading.setWordWrap(True)
+        layout.addWidget(heading)
+        hint = label("Preparing…", "dim")
+        layout.addWidget(hint)
+        timer = QTimer(dialog)
+        timer.setInterval(220)
+        local = self.db.file(t)
+        task = None
+        if watch:
+            movie = QMediaPlayer(dialog)
+            display = QVideoWidget()
+            movie.setVideoOutput(display)
+            layout.addWidget(display, 1)
+
+            def ready(url, error):
+                if task and task.is_set() or not dialog.isVisible():
+                    return
+                if error:
+                    hint.setText("No playable video. Your audio is still available.")
+                    return
+                movie.setSource(url)
+                movie.play()
+
+            def status(value):
+                if value in [QMediaPlayer.LoadedMedia, QMediaPlayer.BufferedMedia]:
+                    hint.setText(
+                        "" if movie.hasVideo() else "This file has no video track."
+                    )
+                elif value == QMediaPlayer.InvalidMedia:
+                    hint.setText("Video could not be loaded.")
+
+            movie.mediaStatusChanged.connect(status)
+            if t.key.startswith("local-") and len(t.key) > 11 and local.is_file():
+                QTimer.singleShot(
+                    0, lambda: ready(QUrl.fromLocalFile(str(local)), None)
+                )
+            else:
+                task = self.run(lambda stop: QUrl(video(t, self.server, stop)), ready)
+        else:
+            view = QListWidget()
+            view.setStyleSheet(
+                "QListWidget{border:0;font-size:19px;} QListWidget::item{padding:12px;} QListWidget::item:selected{background:#412e35;color:#f6b3c6;}"
+            )
+            view.setWordWrap(True)
+            layout.addWidget(view, 1)
+            times = []
+            path = self.db.root / (t.key + ".lrc")
+
+            def populate(lines, error=None):
+                if not lines or error:
+                    hint.setText("Import a timed .lrc file for this track.")
+                    return
+                hint.setText("Click a line to jump to it.")
+                times[:] = [at for at, _ in lines]
+                view.clear()
+                view.addItems([words for _, words in lines])
+
+            def load_words():
+                file, _ = QFileDialog.getOpenFileName(
+                    dialog, "Import lyrics", "", "Timed lyrics (*.lrc)"
+                )
+                if not file:
+                    return
+                try:
+                    if Path(file).stat().st_size > 524288:
+                        raise ValueError
+                    content = Path(file).read_text(encoding="utf-8-sig")
+                    words = timed_text(content)
+                    if not words:
+                        raise ValueError
+                    path.write_text(content, encoding="utf-8")
+                    populate(words)
+                except (ValueError, OSError):
+                    hint.setText(
+                        "Select a UTF-8 LRC file under 512 KB with timestamps."
+                    )
+
+            if path.exists():
+                populate(timed_text(path.read_text(encoding="utf-8")))
+            elif self.account and t.key.startswith("nd-") and len(t.key) > 11:
+                account = self.account
+                task = self.run(
+                    lambda _: account.lyrics(t),
+                    lambda rows, err: (
+                        populate(rows, err)
+                        if not task.is_set() and dialog.isVisible() and not times
+                        else None
+                    ),
+                )
+            else:
+                populate([])
+            view.itemClicked.connect(
+                lambda selected: self.audio.setPosition(times[view.row(selected)])
+            )
+            layout.addWidget(button("Import LRC", load_words))
+        controls = panel(layout, True)
+        controls.addWidget(button("Play / pause", self.toggle))
+        slider = QSlider(Qt.Horizontal)
+        slider.sliderReleased.connect(lambda: self.audio.setPosition(slider.value()))
+        controls.addWidget(slider, 1)
+        controls.addWidget(button("Close", dialog.reject))
+
+        def follow():
+            if self.current != t:
+                dialog.reject()
+                return
+            now = self.audio.position()
+            if not slider.isSliderDown():
+                slider.setRange(0, self.audio.duration())
+                slider.setValue(now)
+            if watch:
+                if (
+                    movie.source().isEmpty()
+                    or movie.mediaStatus() == QMediaPlayer.InvalidMedia
+                ):
+                    return
+                if abs(movie.position() - now) > 600:
+                    movie.setPosition(now)
+                if movie.isPlaying() != self.audio.isPlaying():
+                    movie.play() if self.audio.isPlaying() else movie.pause()
+            else:
+                i = bisect_right(times, now) - 1
+                if i != view.currentRow():
+                    view.setCurrentRow(i)
+                    if i >= 0:
+                        view.scrollToItem(view.item(i), QListWidget.PositionAtCenter)
+
+        timer.timeout.connect(follow)
+        timer.start()
+        dialog.exec()
+        timer.stop()
+        if task:
+            task.set()
+        if watch:
+            movie.stop()
+        dialog.deleteLater()
+
+    def provider(self):
         value, ok = QInputDialog.getText(
             self,
             "Settings",
@@ -409,7 +710,7 @@ class Blu(QMainWindow):
             self,
             "Import audio",
             "",
-            "Audio (*.mp3 *.flac *.m4a *.aac *.ogg *.wav *.opus *.webm)",
+            "Media (*.mp4 *.mov *.mp3 *.flac *.m4a *.aac *.ogg *.wav *.opus *.webm)",
         )
         for file in files:
             self.save(Track.imported(file), file)
@@ -417,7 +718,7 @@ class Blu(QMainWindow):
     def save(self, t, source=None):
         if t.key in self.jobs or self.db.file(t).exists():
             return
-        if t.key.startswith("local-") and not source:
+        if len(t.key) > 11 and t.key.startswith("local-") and not source:
             self.pick()
             return
         self.db.record(t, "saving")
@@ -444,6 +745,7 @@ class Blu(QMainWindow):
                 source,
                 stop,
                 lambda done, total: self.progress.emit(t.key, done, total),
+                self.account,
             ),
             done,
         )
@@ -503,11 +805,14 @@ class Blu(QMainWindow):
                 else:
                     self.load(QUrl(url))
 
-            event = self.run(lambda cancel: stream(t, self.server, cancel), resolved)
+            event = self.run(
+                lambda cancel: stream(t, self.server, cancel, self.account), resolved
+            )
             self.play_task = event
 
     def load(self, url):
         self.notice.clear()
+        self.restore_position = True
         self.audio.setSource(url)
         self.audio.play()
 
@@ -530,8 +835,11 @@ class Blu(QMainWindow):
     def media_status(self, status):
         if not self.current:
             return
-        if status == QMediaPlayer.LoadedMedia:
-            self.audio.setPosition(self.db.get(self.current, "position"))
+        if status == QMediaPlayer.LoadedMedia and self.restore_position:
+            self.restore_position = False
+            resume = self.db.get(self.current, "position")
+            if resume:
+                self.audio.setPosition(resume)
         elif status == QMediaPlayer.EndOfMedia:
             self.db.set(self.current, position=0)
             if self.index + 1 < len(self.queue):

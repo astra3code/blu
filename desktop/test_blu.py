@@ -7,11 +7,14 @@ import unittest
 import wave
 from pathlib import Path
 from threading import Event
+from unittest.mock import patch
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QListWidget
 
 from blu import Blu
-from library import Library, Track, search, transfer
+from connections import Cloud, Navidrome, timed_text
+from library import Library, Track, search, stream, transfer
 
 
 class Desktop(unittest.TestCase):
@@ -53,6 +56,72 @@ class Desktop(unittest.TestCase):
         with self.assertRaises(ValueError):
             Track("../file.mp3", "", "")
 
+    def test_nav(self):
+        account = Navidrome("https://example.org/sub", "me", "example-password")
+        with patch(
+            "connections.api",
+            return_value={
+                "subsonic-response": {
+                    "status": "ok",
+                    "searchResult3": {"song": [{"id": "42", "title": "Private"}]},
+                }
+            },
+        ):
+            item = account.search("test")[0]
+        self.assertEqual(account.raw(item), "42")
+        self.assertNotIn("example-password", account.stream(item))
+        with patch("library.lookup") as public:
+            with self.assertRaises(ValueError):
+                stream(item, "", Event())
+            with self.assertRaises(ValueError):
+                Navidrome("https://another.example", "me", "example-password").stream(
+                    item
+                )
+            public.assert_not_called()
+
+    def test_sync(self):
+        db = Library(self.root)
+        for t in [
+            self.t,
+            Track("nd-0123456789abcdef-NDI", "Private", "Test"),
+            Track("abcdefgh123", "Public", "Test"),
+        ]:
+            db.set(t, favorite=1)
+        db.set(Track("abcdefgh126", "History", "Test"), played=100)
+        snapshot = {
+            "meta": {"version": 5, "tracks": 1},
+            "listenLater": ["abcdefgh124"],
+            "tracks": {},
+        }
+        plan = Cloud(db, "test@example.org", "example")
+        with patch(
+            "connections.api",
+            side_effect=[
+                snapshot,
+                {"tracks": {"abcdefgh124": {"title": "Remote", "author": "Test"}}},
+                dict(snapshot, favorites=["abcdefgh125"]),
+            ],
+        ) as mock:
+            self.assertEqual(plan.read(), (1, 1))
+            with self.assertRaises(ValueError):
+                plan.push()
+            self.assertEqual(mock.call_count, 3)
+        with patch("connections.api", side_effect=[snapshot, {}]) as mock:
+            plan.push()
+            payload = mock.call_args.args[2]
+            self.assertEqual(payload["addedTrackIds"], ["abcdefgh123"])
+            self.assertEqual(
+                payload["updatedCollections"], {"favorites": ["abcdefgh123"]}
+            )
+            plan.apply(db)
+            self.assertEqual(db.items("Listen later")[0].title, "Remote")
+
+    def test_timing(self):
+        self.assertEqual(
+            timed_text("[offset:100]\n[00:01.2][00:03.045]A\n[00:02]B"),
+            [(1100, "A"), (1900, "B"), (2945, "A")],
+        )
+
     def test_offline(self):
         window = Blu(self.root)
         window.show()
@@ -67,10 +136,30 @@ class Desktop(unittest.TestCase):
             window.show_page(page)
         self.assertEqual(window.db.items("Favorites"), [self.t])
         window.start(window.db.items("Downloads"), 0)
-        self.wait(lambda: window.audio.duration() == 10000)
+        self.wait(
+            lambda: (
+                window.audio.duration() == 10000
+                and window.audio.isSeekable()
+                and window.audio.isPlaying()
+            )
+        )
+        window.toggle()
         window.audio.setPosition(3200)
         self.wait(lambda: window.audio.position() >= 3000)
-        window.toggle()
+        (self.root / (self.t.key + ".lrc")).write_text("[00:00]Test A\n[00:02]Test B")
+        selections = []
+
+        def dismiss():
+            dialog = self.app.activeModalWidget()
+            lines = dialog.findChild(QListWidget)
+            if lines:
+                selections.append(lines.currentRow())
+            dialog.reject()
+
+        for watch in (False, True):
+            QTimer.singleShot(460, dismiss)
+            window.extras(watch)
+        self.assertEqual(selections, [1])
         window.close()
         self.assertEqual(Library(self.root).items("History"), [self.t])
         self.assertTrue(self.audio.exists())
