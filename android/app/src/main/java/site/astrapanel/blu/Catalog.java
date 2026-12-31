@@ -55,8 +55,7 @@ final class Catalog {
     return open(url, timeout, true);
   }
 
-  private static HttpURLConnection open(String url, int timeout, boolean redirects)
-      throws IOException {
+  static HttpURLConnection open(String url, int timeout, boolean redirects) throws IOException {
     HttpURLConnection conn = (HttpURLConnection) secure(url).openConnection();
     conn.setInstanceFollowRedirects(redirects);
     conn.setUseCaches(false);

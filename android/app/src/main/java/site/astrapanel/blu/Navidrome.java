@@ -77,6 +77,23 @@ final class Navidrome {
         Base64.getUrlDecoder().decode(t.id.substring(prefix.length())), StandardCharsets.UTF_8);
   }
 
+  private final android.util.LruCache<String, String> covers = new android.util.LruCache<>(400);
+
+  String art(Track t) throws Exception {
+    String raw = song(t);
+    String cover = covers.get(t.id);
+    if (cover == null)
+      cover =
+          request(endpoint("getSong").appendQueryParameter("id", raw))
+              .getJSONObject("song")
+              .optString("coverArt", raw);
+    return endpoint("getCoverArt")
+        .appendQueryParameter("id", cover)
+        .appendQueryParameter("size", "600")
+        .build()
+        .toString();
+  }
+
   String stream(Track t) throws IOException {
     return endpoint("stream")
         .appendQueryParameter("id", song(t))
@@ -105,6 +122,8 @@ final class Navidrome {
           Base64.getUrlEncoder()
               .withoutPadding()
               .encodeToString(r.optString("id").getBytes(StandardCharsets.UTF_8));
+      if (key.length() <= 170 && !r.optString("coverArt").isEmpty())
+        covers.put(prefix + key, r.optString("coverArt"));
       if (key.length() <= 170)
         rows.add(new Track(prefix + key, r.optString("title"), r.optString("artist", "Navidrome")));
     }

@@ -23,6 +23,8 @@ import Foundation
     precondition(privateItem.valid && !privateItem.isPublic && raw == "folder:42")
     precondition(url.path == "/source/rest/stream.view" && url.absoluteString.contains("me%2Btest"))
     let imported = Track(id: "local-" + UUID().uuidString, title: "File", artist: "Local")
+    precondition(Catalog.thumbnail(imported) == nil && Catalog.thumbnail(privateItem) == nil)
+    precondition(Catalog.thumbnail(linked)?.path == "/vi/abcdefgh123/hqdefault.jpg")
     var records = [
       linked.id: saved, privateItem.id: Record(track: privateItem, favorite: true),
       imported.id: Record(track: imported, later: true),

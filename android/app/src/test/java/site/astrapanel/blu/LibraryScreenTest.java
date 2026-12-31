@@ -38,6 +38,9 @@ public class LibraryScreenTest {
       MainActivity a = c.get();
       View decor = a.getWindow().getDecorView();
       assertNotNull(find(decor, "Bongo Flava"));
+      assertNotNull(find(decor, "Featured artists"));
+      assertNotNull(find(decor, "Diamond Platnumz"));
+      assertNotNull(find(decor, "Tems"));
       TextView d = find(decor, "Downloads");
       assertNotNull(d);
       ((View) d.getParent()).performClick();

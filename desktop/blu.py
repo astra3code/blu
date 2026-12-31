@@ -8,16 +8,26 @@ from datetime import datetime
 from pathlib import Path
 from threading import Event
 
-from PySide6.QtCore import QSettings, QSize, QStandardPaths, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import (
+    QPropertyAnimation,
+    QSettings,
+    QSize,
+    QStandardPaths,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+)
 from PySide6.QtGui import (
     QIcon,
+    QImage,
     QKeySequence,
     QPainter,
     QPainterPath,
     QPixmap,
     QShortcut,
 )
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
 from PySide6.QtWidgets import (
     QApplication,
@@ -25,6 +35,8 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFormLayout,
+    QGraphicsOpacityEffect,
+    QGridLayout,
     QHBoxLayout,
     QInputDialog,
     QLabel,
@@ -41,7 +53,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from connections import Cloud, Navidrome, timed_text, video
+from connections import Cloud, Navidrome, cover_bytes, timed_text, video
 from library import Library, Track, check_url, search, stream, transfer
 
 ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent))
@@ -98,6 +110,61 @@ def panel(parent, horizontal=False, name="", stretch=0):
     return layout
 
 
+PORTRAITS = [
+    ("diamond", "Diamond Platnumz"),
+    ("tems", "Tems"),
+    ("alikiba", "Alikiba"),
+    ("ayra", "Ayra Starr"),
+    ("nandy", "Nandy"),
+    ("burna", "Burna Boy"),
+]
+
+
+def crop(pixmap, side, portrait=False):
+    result = QPixmap(side, side)
+    result.fill(Qt.transparent)
+    if pixmap.isNull():
+        return result
+    painter = QPainter(result)
+    painter.setRenderHint(QPainter.Antialiasing)
+    path = QPainterPath()
+    if portrait:
+        path.addEllipse(0, 0, side, side)
+    else:
+        path.addRoundedRect(0, 0, side, side, 10, 10)
+    painter.setClipPath(path)
+    scaled = pixmap.scaled(
+        side, side, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation
+    )
+    painter.drawPixmap(
+        (side - scaled.width()) // 2,
+        int((side - scaled.height()) * (0.28 if portrait else 0.5)),
+        scaled,
+    )
+    painter.end()
+    return result
+
+
+class Cover(QLabel):
+    def __init__(self, window, side):
+        super().__init__()
+        self.window = window
+        self.side = side
+        self.setFixedSize(side, side)
+        self.set_track(None)
+
+    def set_track(self, track):
+        self.track = track
+        self.loaded = False
+        self.setPixmap(crop(self.window.windowIcon().pixmap(96, 96), self.side))
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self.track and not self.loaded:
+            self.loaded = True
+            self.window.cover(self.track)
+
+
 class Blu(QMainWindow):
     result = Signal(object, object, object)
     progress = Signal(str, object, object)
@@ -110,6 +177,11 @@ class Blu(QMainWindow):
         self.merging = False
         self.server = self.settings.value("server", "")
         self.pool = ThreadPoolExecutor(4)
+        self.art_pool = ThreadPoolExecutor(3)
+        self.requests = set()
+        self.art_root = self.db.root / "covers"
+        self.art_root.mkdir(exist_ok=True)
+        self.splash = None
         self.audio_clock = QTimer(self)
         self.jobs = {}
         self.counters = {}
@@ -130,6 +202,7 @@ class Blu(QMainWindow):
         self.audio = QMediaPlayer(self)
         self.output = QAudioOutput(self)
         self.audio.setAudioOutput(self.output)
+        self.audio.metaDataChanged.connect(self.embedded_art)
         self.audio_clock.timeout.connect(self.bookmark)
         self.audio_clock.start(10000)
         self.audio.durationChanged.connect(self.duration)
@@ -151,7 +224,9 @@ class Blu(QMainWindow):
         rail.parentWidget().setFixedWidth(194)
         rail.setContentsMargins(17, 24, 17, 22)
         brand = panel(rail, True)
+        brand.parentWidget().setStyleSheet("background:transparent;")
         mark = label("")
+        mark.setStyleSheet("border-radius:18px;")
         mark.setPixmap(
             QPixmap(str(ROOT / "public/logo/x192.png")).scaled(
                 46, 46, Qt.KeepAspectRatio, Qt.SmoothTransformation
@@ -192,8 +267,10 @@ class Blu(QMainWindow):
         self.sources.hide()
         self.sources.currentIndexChanged.connect(self.switch_source)
         top.addWidget(self.sources)
-        top.addWidget(button("Lyrics", lambda: self.extras(False)))
-        top.addWidget(button("Video", lambda: self.extras(True)))
+        self.lyrics_button = button("Lyrics", lambda: self.extras(False))
+        self.video_button = button("Video", lambda: self.extras(True))
+        top.addWidget(self.lyrics_button)
+        top.addWidget(self.video_button)
         self.notice = label("", "dim")
         self.notice.setWordWrap(True)
         center.addWidget(self.notice)
@@ -202,6 +279,10 @@ class Blu(QMainWindow):
         center.addWidget(self.scroll, 1)
         player = panel(box, True, "player")
         player.setContentsMargins(20, 14, 20, 14)
+        self.bottom = player.parentWidget()
+        self.playback_controls()
+        self.artwork = Cover(self, 48)
+        player.addWidget(self.artwork)
         self.now = label("Blu")
         self.now.setFixedWidth(175)
         player.addWidget(self.now)
@@ -230,9 +311,142 @@ class Blu(QMainWindow):
         QShortcut(QKeySequence("Ctrl+O"), self, activated=self.pick)
         QShortcut(QKeySequence("Media Play"), self, activated=self.toggle)
         self.cards = []
+        self.portraits = []
         self.show_page("Browse")
 
-    def run(self, fn, done):
+    def playback_controls(self):
+        self.bottom.setVisible(self.current is not None)
+        self.lyrics_button.setVisible(self.current is not None)
+        self.video_button.setVisible(
+            self.current is not None
+            and (len(self.current.key) == 11 or self.current.key.startswith("local-"))
+        )
+
+    def launch(self):
+        self.splash = QWidget(self)
+        self.splash.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.splash.setGeometry(self.rect())
+        self.splash.setStyleSheet("background:#1c1c1d;")
+        column = QVBoxLayout(self.splash)
+        column.addStretch()
+        logo = label("")
+        logo.setPixmap(self.windowIcon().pixmap(84, 84))
+        column.addWidget(logo, 0, Qt.AlignCenter)
+        column.addWidget(label("Blu", "title"), 0, Qt.AlignCenter)
+        column.addStretch()
+        effect = QGraphicsOpacityEffect(self.splash)
+        self.splash.setGraphicsEffect(effect)
+        self.fade = QPropertyAnimation(effect, b"opacity", self.splash)
+        self.fade.setDuration(550)
+        self.fade.setStartValue(1.0)
+        self.fade.setKeyValueAt(0.48, 1.0)
+        self.fade.setEndValue(0.0)
+
+        def finish():
+            self.splash.deleteLater()
+            self.splash = None
+
+        self.fade.finished.connect(finish)
+        self.splash.show()
+        self.fade.start()
+
+    def embedded_art(self):
+        if (
+            not self.current
+            or len(self.current.key) == 11
+            or self.audio.source().isEmpty()
+        ):
+            return
+        meta = self.audio.metaData()
+        for key in [QMediaMetaData.CoverArtImage, QMediaMetaData.ThumbnailImage]:
+            image = meta.value(key)
+            if isinstance(image, QImage) and not image.isNull():
+                self.store_cover(self.current, image)
+                break
+
+    def store_cover(self, track, image):
+        pixels = image.scaled(480, 480, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        try:
+            pixels.save(str(self.art_root / (track.key + ".jpg")), "JPEG", 90)
+            files = list(self.art_root.glob("*.jpg"))
+            if len(files) > 300:
+                for old in sorted(files, key=lambda f: f.stat().st_mtime)[:-280]:
+                    old.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self.present_cover(track, QPixmap.fromImage(pixels))
+
+    def present_cover(self, track, picture):
+        for label in self.findChildren(Cover):
+            if label.track == track:
+                label.setPixmap(crop(picture, label.side))
+
+    def cover(self, track):
+        if track.key in self.requests:
+            return
+        file = self.art_root / (track.key + ".jpg")
+        if file.exists():
+            cached = QPixmap(str(file))
+            if not cached.isNull():
+                self.present_cover(track, cached)
+                return
+        account = self.account
+        if len(track.key) != 11 and not (
+            account and track.key.startswith(account.prefix)
+        ):
+            return
+        self.requests.add(track.key)
+
+        def fetch(_):
+            data = cover_bytes(track, account)
+            if not data:
+                return None
+            image = QImage.fromData(data)
+            if len(track.key) == 11:
+                if image.size() == QSize(120, 90):
+                    return None
+                if image.width() * 3 == image.height() * 4:
+                    size = image.width() * 9 // 16
+                    image = image.copy(
+                        (image.width() - size) // 2,
+                        (image.height() - size) // 2,
+                        size,
+                        size,
+                    )
+            return image
+
+        def ready(image, error):
+            self.requests.discard(track.key)
+            if not error and image is not None and not image.isNull():
+                self.store_cover(track, image)
+
+        self.run(fetch, ready, self.art_pool)
+
+    def featured(self, layout):
+        layout.addWidget(label("Featured artists", "section"))
+        self.grid = QGridLayout()
+        layout.addLayout(self.grid)
+        self.last_columns = 0
+        for key, artist in PORTRAITS:
+            b = QToolButton()
+            b.setText(artist)
+            b.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
+            b.setToolTip(artist)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setStyleSheet("QToolButton{padding:3px;font-size:13px;}")
+            b.setIcon(
+                QIcon(
+                    crop(
+                        QPixmap(str(ROOT / "public/artists" / (key + ".jpg"))),
+                        180,
+                        True,
+                    )
+                )
+            )
+            b.clicked.connect(lambda checked=False, q=artist: self.find(q))
+            self.portraits.append(b)
+
+    def run(self, fn, done, executor=None):
         event = Event()
 
         def work():
@@ -243,7 +457,7 @@ class Blu(QMainWindow):
                 value, error = None, exc
             self.result.emit(done, value, error)
 
-        self.pool.submit(work)
+        (executor or self.pool).submit(work)
         return event
 
     def completed(self, done, value, error):
@@ -281,6 +495,8 @@ class Blu(QMainWindow):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        if getattr(self, "splash", None):
+            self.splash.setGeometry(self.rect())
         if hasattr(self, "cards"):
             self.size_cards()
 
@@ -288,9 +504,19 @@ class Blu(QMainWindow):
         side = min(220, max(92, (self.width() - 382) // 4))
         for b in self.cards:
             b.setIconSize(QSize(side, side))
+        if not self.portraits:
+            return
+        columns = 6 if self.width() >= 1020 else 3
+        avatar = min(104, max(78, (self.width() - 400) // 7))
+        for i, b in enumerate(self.portraits):
+            b.setIconSize(QSize(avatar, avatar))
+            if self.last_columns != columns:
+                self.grid.addWidget(b, i // columns, i % columns, Qt.AlignHCenter)
+        self.last_columns = columns
 
     def show_page(self, page):
         self.cards = []
+        self.portraits = []
         self.page = page
         for name, b in self.nav.items():
             b.setChecked(name == page)
@@ -333,6 +559,8 @@ class Blu(QMainWindow):
                     lambda checked=False, name=title: self.find(name + " hits")
                 )
                 shelf.addWidget(b)
+            layout.addSpacing(14)
+            self.featured(layout)
             self.size_cards()
             layout.addSpacing(16)
             layout.addWidget(label("Explore", "section"))
@@ -367,6 +595,9 @@ class Blu(QMainWindow):
             )
         for i, t in enumerate(items):
             row = panel(layout, True)
+            cover = Cover(self, 46)
+            cover.set_track(t)
+            row.addWidget(cover)
             track = button(t.title[:56], lambda n=i: self.start(items, n))
             track.setToolTip(t.title)
             track.setMinimumWidth(20)
@@ -427,6 +658,14 @@ class Blu(QMainWindow):
     def preferences(self):
         menu = QMenu(self)
         menu.addAction("Invidious server", self.provider)
+        menu.addAction(
+            "Photo credits",
+            lambda: QMessageBox.information(
+                self,
+                "Photo credits",
+                (ROOT / "public/artists/credits.txt").read_text(encoding="utf8"),
+            ),
+        )
         menu.addAction("Sync with Blu web", lambda: self.credentials(False))
         if self.account:
             menu.addAction("Disconnect Navidrome", self.disconnect_server)
@@ -768,6 +1007,8 @@ class Blu(QMainWindow):
             self.audio.setSource(QUrl())
             self.current = None
             self.now.setText("Blu")
+            self.artwork.set_track(None)
+            self.playback_controls()
         try:
             self.db.remove(t)
             self.show_page(self.page)
@@ -786,6 +1027,8 @@ class Blu(QMainWindow):
         self.current = t = items[self.index]
         self.audio.stop()
         self.audio.setSource(QUrl())
+        self.artwork.set_track(t)
+        self.playback_controls()
         self.now.setText(self.now.fontMetrics().elidedText(t.title, Qt.ElideRight, 170))
         self.now.setToolTip(t.title + " · " + t.artist)
         self.notice.clear()
@@ -867,6 +1110,7 @@ class Blu(QMainWindow):
         for job in [self.search_task, self.play_task, *self.jobs.values()]:
             if job:
                 job.set()
+        self.art_pool.shutdown(wait=False, cancel_futures=True)
         self.pool.shutdown(wait=False, cancel_futures=True)
         self.audio.stop()
         super().closeEvent(event)
@@ -877,6 +1121,8 @@ if __name__ == "__main__":
     app.setApplicationName("Blu")
     window = Blu(QStandardPaths.writableLocation(QStandardPaths.AppLocalDataLocation))
     window.show()
+    if "--smoke-test" not in sys.argv:
+        window.launch()
     if "--smoke-test" in sys.argv:
 
         def check():

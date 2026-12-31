@@ -90,4 +90,7 @@
     <string name="merged">Collections merged</string>
     <string name="up_to_date">Collections are up to date</string>
     <string name="sync_failed">Check your existing Blu web account and connection, then review again.</string>
+    <string name="artists">Featured artists</string>
+    <string name="photos">Photo credits</string>
+    <string name="charts">Tanzania charts</string>
 </resources>

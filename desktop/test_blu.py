@@ -13,7 +13,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QListWidget
 
 from blu import Blu
-from connections import Cloud, Navidrome, timed_text
+from connections import Cloud, Navidrome, cover_url, timed_text
 from library import Library, Track, search, stream, transfer
 
 
@@ -121,6 +121,36 @@ class Desktop(unittest.TestCase):
             timed_text("[offset:100]\n[00:01.2][00:03.045]A\n[00:02]B"),
             [(1100, "A"), (1900, "B"), (2945, "A")],
         )
+
+    def test_portraits_and_artwork(self):
+        self.assertIsNone(cover_url(self.t, None))
+        self.assertIsNone(
+            cover_url(Track("nd-0123456789abcdef-NDI", "Me", "Test"), None)
+        )
+        public = Track("abcdefgh123", "Test", "Artist")
+        self.assertEqual(
+            cover_url(public, None), "https://i.ytimg.com/vi/abcdefgh123/hqdefault.jpg"
+        )
+        w = Blu(self.root)
+        w.resize(800, 620)
+        w.show()
+        self.app.processEvents()
+        self.assertTrue(w.bottom.isHidden())
+        self.assertTrue(all(b.isVisible() for b in w.portraits))
+        self.assertEqual(len(w.portraits), 6)
+        with patch(
+            "blu.cover_bytes",
+            return_value=(
+                Path(__file__).parents[1] / "public/artists/tems.jpg"
+            ).read_bytes(),
+        ) as request:
+            w.cover(public)
+            w.cover(public)
+            self.wait(lambda: not w.requests)
+            w.cover(public)
+            self.assertEqual(request.call_count, 1)
+            self.assertTrue((w.art_root / (public.key + ".jpg")).exists())
+        w.close()
 
     def test_offline(self):
         window = Blu(self.root)

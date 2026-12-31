@@ -166,6 +166,7 @@ public final class Downloads extends Service {
           () -> {
             if (job(j.track) != j) return;
             db.status(j.track, state);
+            if ("saved".equals(state)) Artwork.request(this, j.track, ignored -> {});
             jobs.remove(j.track.id);
             update();
             if (changed != null) changed.run();

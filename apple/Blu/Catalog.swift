@@ -110,6 +110,22 @@ enum Catalog {
     }
   }
 
+  static func thumbnail(_ track: Track) -> URL? {
+    guard track.isPublic else { return nil }
+    return URL(string: "https://i.ytimg.com/vi/" + track.id + "/hqdefault.jpg")
+  }
+
+  static func picture(_ url: URL) async throws -> Data {
+    let session = URLSession(
+      configuration: .ephemeral, delegate: DirectRequest(), delegateQueue: nil)
+    defer { session.finishTasksAndInvalidate() }
+    let (data, reply) = try await session.data(for: URLRequest(url: url, timeoutInterval: 8))
+    guard (reply as? HTTPURLResponse)?.statusCode == 200, data.count <= 4_194_304 else {
+      throw URLError(.badServerResponse)
+    }
+    return data
+  }
+
   static func video(_ track: Track, server: String) async throws -> URL {
     guard track.isPublic else { throw URLError(.fileDoesNotExist) }
     return try await get(Info.self, streamHosts, server, "api/v1/videos/" + track.id) { info in
@@ -265,6 +281,12 @@ struct NativeServer {
       guard let id = row["id"] as? String, let title = row["title"] as? String else { return nil }
       return track(id: id, title: title, artist: row["artist"] as? String ?? "Navidrome")
     }
+  }
+  func artwork(_ t: Track) async throws -> URL {
+    let key = try original(t)
+    let data = try await call("getSong", ["id": key])
+    let row = data["song"] as? Payload
+    return try link("getCoverArt", ["id": row?["coverArt"] as? String ?? key, "size": "600"])
   }
   func stream(_ t: Track) throws -> URL {
     try link("stream", ["id": original(t), "format": "mp3"])

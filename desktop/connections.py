@@ -45,6 +45,7 @@ class Navidrome:
         )
         salt = secrets.token_hex(16)
         # The Subsonic API requires this specific token format.
+        self.cover_ids = {}
         self.auth = {
             "u": user,
             "s": salt,
@@ -73,6 +74,8 @@ class Navidrome:
         for row in response.get("searchResult3", {}).get("song", []):
             key = base64.urlsafe_b64encode(str(row["id"]).encode()).decode().rstrip("=")
             if 0 < len(key) <= 170:
+                if row.get("coverArt"):
+                    self.cover_ids[self.prefix + key] = row["coverArt"]
                 result.append(
                     Track(
                         self.prefix + key, row["title"], row.get("artist", "Navidrome")
@@ -239,3 +242,24 @@ class Cloud:
                 data = self.info.get(key) or {}
                 item = Track(key, data.get("title") or key, data.get("author") or "Blu")
                 db.set(item, **{self.fields[name][1]: time.time_ns()})
+
+
+def cover_url(track, account):
+    if len(track.key) == 11:
+        return f"https://i.ytimg.com/vi/{track.key}/hqdefault.jpg"
+    if track.key.startswith("nd-") and account:
+        song = account.raw(track)
+        key = account.cover_ids.get(track.key)
+        if not key:
+            key = account.call("getSong", id=song).get("song", {}).get("coverArt", song)
+        return account.url("getCoverArt", id=key, size=480)
+    return None
+
+
+def cover_bytes(track, account):
+    url = cover_url(track, account)
+    if not url:
+        return None
+    with build_opener(DirectOnly).open(check_url(url), timeout=6) as response:
+        data = response.read(4194305)
+        return data if len(data) <= 4194304 else None

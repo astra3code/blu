@@ -1,5 +1,6 @@
 import AVFoundation
 import CryptoKit
+import ImageIO
 import MediaPlayer
 import SwiftUI
 import UniformTypeIdentifiers
@@ -455,6 +456,87 @@ import UniformTypeIdentifiers
           message = "Could not save this file. Check its format and your storage."
         }
       }
+    }
+  }
+}
+
+actor Covers {
+  static let shared = Covers()
+  private let cache = NSCache<NSString, CGImage>()
+  private let directory = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+    .appendingPathComponent("Blu-covers", isDirectory: true)
+  init() {
+    cache.totalCostLimit = 12 * 1024 * 1024
+    try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+  }
+  private func scaled(_ data: Data, publicTrack: Bool) -> CGImage? {
+    guard data.count <= 4_194_304,
+      let source = CGImageSourceCreateWithData(data as CFData, nil),
+      let picture = CGImageSourceCreateThumbnailAtIndex(
+        source, 0,
+        [
+          kCGImageSourceCreateThumbnailFromImageAlways: true,
+          kCGImageSourceCreateThumbnailWithTransform: true,
+          kCGImageSourceThumbnailMaxPixelSize: 720,
+        ] as CFDictionary)
+    else { return nil }
+    if publicTrack && picture.width == 120 && picture.height == 90 { return nil }
+    if publicTrack && picture.width * 3 == picture.height * 4 {
+      let side = CGFloat(picture.width) * 9 / 16
+      return picture.cropping(
+        to: CGRect(
+          x: (CGFloat(picture.width) - side) / 2, y: (CGFloat(picture.height) - side) / 2,
+          width: side, height: side))
+    }
+    return picture
+  }
+  func load(_ t: Track, file: URL?, account: NativeServer?) async -> CGImage? {
+    guard t.valid else { return nil }
+    let key = t.id as NSString
+    if let image = cache.object(forKey: key) { return image }
+    let dest = directory.appendingPathComponent(t.id)
+    var data = try? Data(contentsOf: dest)
+    let cached = data != nil
+    if data == nil, let file {
+      let asset = AVURLAsset(url: file)
+      if let metadata = try? await asset.load(.commonMetadata),
+        let art = metadata.first(where: { $0.commonKey == .commonKeyArtwork })
+      {
+        data = try? await art.load(.dataValue)
+      }
+    }
+    guard !Task.isCancelled else { return nil }
+    if data == nil {
+      if let url = Catalog.thumbnail(t) {
+        data = try? await Catalog.picture(url)
+      } else if t.personal, let account, let url = try? await account.artwork(t) {
+        data = try? await Catalog.picture(url)
+      }
+    }
+    guard let data, let image = scaled(data, publicTrack: t.isPublic) else { return nil }
+    cache.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
+    if !cached && !t.local {
+      try? data.write(to: dest, options: .atomic)
+      trim()
+    }
+    return image
+  }
+  private func trim() {
+    let fm = FileManager.default
+    guard
+      let list = try? fm.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])
+    else { return }
+    var bytes = 0
+    let entries = list.compactMap { url -> (URL, Date, Int)? in
+      guard
+        let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+      else { return nil }
+      return (url, values.contentModificationDate ?? .distantPast, values.fileSize ?? 0)
+    }.sorted { $0.1 > $1.1 }
+    for (url, _, size) in entries {
+      bytes += size
+      if bytes > 32 * 1024 * 1024 { try? fm.removeItem(at: url) }
     }
   }
 }

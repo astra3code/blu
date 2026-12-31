@@ -29,6 +29,7 @@ public final class Playback extends Service {
   private int index;
   int duration;
   Track track;
+  private android.graphics.Bitmap artwork;
   String error;
   Runnable listener;
 
@@ -165,6 +166,7 @@ public final class Playback extends Service {
   private Notification notification() {
     return new Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.sound)
+        .setLargeIcon(artwork)
         .setContentTitle(track.title)
         .setContentText(loading ? getString(R.string.preparing) : track.artist)
         .setOnlyAlertOnce(true)
@@ -212,6 +214,7 @@ public final class Playback extends Service {
     if (track != null && error == null) {
       session.setMetadata(
           new MediaMetadata.Builder()
+              .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork)
               .putString(MediaMetadata.METADATA_KEY_TITLE, track.title)
               .putString(MediaMetadata.METADATA_KEY_ARTIST, track.artist)
               .putLong(MediaMetadata.METADATA_KEY_DURATION, duration)
@@ -255,12 +258,22 @@ public final class Playback extends Service {
     release();
     index = selected;
     track = queue.get(index);
+    artwork = null;
     error = null;
     loading = true;
     startService(new Intent(this, Playback.class));
     publish();
     final Track item = track;
     final MediaPlayer player = media = new MediaPlayer();
+    Artwork.request(
+        this,
+        item,
+        cover -> {
+          if (media == player && track == item && cover != null && error == null) {
+            artwork = cover;
+            publish();
+          }
+        });
     player.setAudioAttributes(attributes());
     player.setWakeMode(this, PowerManager.PARTIAL_WAKE_LOCK);
     player.setOnErrorListener(
@@ -398,6 +411,7 @@ public final class Playback extends Service {
     release();
     sound.abandonAudioFocusRequest(focus);
     track = null;
+    artwork = null;
     queue.clear();
     publish();
   }

@@ -19,6 +19,26 @@ import org.robolectric.annotation.Config;
 @Config(sdk = 33, qualifiers = "en-w360dp-h720dp")
 public class NativeFeaturesTest {
   @Test
+  public void artworkIsScopedToItsSource() throws Exception {
+    Track t = new Track("12345678901", "Test", "Test");
+    assertEquals("https://i.ytimg.com/vi/12345678901/hqdefault.jpg", Artwork.thumbnail(t));
+    assertNull(Artwork.thumbnail(Track.imported("User", "Local")));
+    assertNull(Artwork.thumbnail(new Track("nd-0123456789abcdef-NDI", "Private", "Me")));
+    String url = "https://is1-ssl.mzstatic.com/image/thumb/music/100x100bb.jpg";
+    JSONObject row =
+        new JSONObject().put("name", "Title").put("artistName", "Artist").put("artworkUrl100", url);
+    assertEquals(url, Chart.parse(new JSONArray().put(row)).get(0).image);
+    row.put("artworkUrl100", url.replace(".com/", ".com.invalid/"));
+    assertNull(Chart.parse(new JSONArray().put(row)).get(0).image);
+    for (String id : new String[] {"diamond", "tems", "alikiba", "nandy", "ayra", "burna"}) {
+      try (InputStream input =
+          RuntimeEnvironment.getApplication().getAssets().open("artists/" + id + ".jpg")) {
+        assertNotNull(android.graphics.BitmapFactory.decodeStream(input));
+      }
+    }
+  }
+
+  @Test
   public void offlinePlayerPanelsAndImport() throws Exception {
     ExecutorService io = Executors.newSingleThreadExecutor();
     android.app.Application app = RuntimeEnvironment.getApplication();

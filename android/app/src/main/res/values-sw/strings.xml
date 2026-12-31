@@ -90,4 +90,7 @@
     <string name="merged">Mikusanyiko imeunganishwa</string>
     <string name="up_to_date">Mikusanyiko imesasishwa</string>
     <string name="sync_failed">Kagua akaunti ya Blu na muunganisho wako, kisha ujaribu tena.</string>
+    <string name="artists">Wasanii walioteuliwa</string>
+    <string name="photos">Wapiga picha</string>
+    <string name="charts">Zinazoongoza Tanzania</string>
 </resources>

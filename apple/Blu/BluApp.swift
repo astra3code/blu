@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
   @Environment(\.scenePhase) private var phase
   var body: some Scene {
     WindowGroup {
-      Home().environmentObject(library).preferredColorScheme(.dark).tint(.rose)
+      LaunchView().environmentObject(library).preferredColorScheme(.dark).tint(.rose)
         .onChange(of: phase) { _, next in if next != .active { library.bookmark() } }
         #if os(macOS)
           .frame(minWidth: 780, minHeight: 560)
@@ -52,6 +52,7 @@ struct Home: View {
   @State private var importing = false
   @State private var showPlayer = false
   @State private var settings = false
+  @State private var credits = false
   @State private var connection: Connection?
   @State private var server = ""
   @State private var removing: Track?
@@ -100,6 +101,7 @@ struct Home: View {
               server = library.server
               settings = true
             }
+            Button("Photo credits") { credits = true }
             Button("Sync with Blu web") { connection = .cloud }
             if library.navidrome == nil {
               Button("Connect Navidrome") { connection = .navidrome }
@@ -132,6 +134,19 @@ struct Home: View {
       } catch { library.message = error.localizedDescription }
     }
     .sheet(isPresented: $showPlayer) { PlayerView().environmentObject(library) }
+    .sheet(isPresented: $credits) {
+      VStack(alignment: .leading) {
+        Button("Done") { credits = false }
+        ScrollView {
+          if let file = Bundle.main.url(
+            forResource: "credits", withExtension: "txt", subdirectory: "artists"),
+            let info = try? String(contentsOf: file, encoding: .utf8)
+          {
+            Text(info).font(.callout).textSelection(.enabled)
+          }
+        }
+      }.padding().frame(minWidth: 280, minHeight: 360)
+    }
     .alert("Invidious server", isPresented: $settings) {
       TextField("https://", text: $server)
       Button("Cancel", role: .cancel) {}
@@ -211,7 +226,11 @@ struct Home: View {
               }
             }
           }
-          Text("Recently played").font(.title3.bold())
+          if !library.privateSearch {
+            Text("Featured artists").font(.title3.bold())
+            Portraits(select: find)
+          }
+          if !tracks.isEmpty { Text("Recently played").font(.title3.bold()) }
         }
         if page == .browse && submitted && library.searching {
           ProgressView("Searching…")
@@ -243,7 +262,7 @@ struct Home: View {
         if page == .history { library.start([t], at: 0) } else { library.start(tracks, at: i) }
       } label: {
         HStack {
-          Art(name: t.title).frame(width: 48, height: 48)
+          TrackCover(track: t).frame(width: 48, height: 48)
           VStack(alignment: .leading, spacing: 3) {
             Text(t.title).font(.headline).lineLimit(1)
             Text(t.artist).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
@@ -292,7 +311,7 @@ struct Home: View {
           showPlayer = true
         } label: {
           HStack {
-            Art(name: t.title).frame(width: 44, height: 44)
+            TrackCover(track: t).frame(width: 44, height: 44)
             VStack(alignment: .leading) {
               Text(t.title).font(.headline).lineLimit(1)
               Text(t.artist).font(.caption).lineLimit(1)
@@ -316,6 +335,93 @@ struct Home: View {
           Image(systemName: "forward.end.fill").frame(width: 34, height: 44)
         }
       }.padding(12).background(.regularMaterial)
+    }
+  }
+}
+
+struct LaunchView: View {
+  @Environment(\.accessibilityReduceMotion) private var reduced
+  @State private var launching = true
+  var body: some View {
+    Home().overlay {
+      if launching && !reduced {
+        ZStack {
+          Color.charcoal.ignoresSafeArea()
+          RadialGradient(
+            colors: [Color.rose.opacity(0.15), Color.clear], center: .center, startRadius: 0,
+            endRadius: 220)
+          VStack(spacing: 16) {
+            HStack(spacing: 6) {
+              ForEach([18, 44, 64, 34, 16], id: \.self) { size in
+                Capsule().fill(Color.rose).frame(width: 8, height: CGFloat(size))
+              }
+            }
+            Text("Blu").font(.largeTitle.bold())
+          }
+        }.allowsHitTesting(false).accessibilityHidden(true).transition(.opacity)
+      }
+    }.task {
+      if !reduced { try? await Task.sleep(for: .milliseconds(330)) }
+      withAnimation(reduced ? nil : .easeOut(duration: 0.22)) { launching = false }
+    }
+  }
+}
+
+struct Portraits: View {
+  let select: (String) -> Void
+  private let people = [
+    ("diamond", "Diamond Platnumz"), ("tems", "Tems"), ("alikiba", "Alikiba"),
+    ("ayra", "Ayra Starr"), ("nandy", "Nandy"), ("burna", "Burna Boy"),
+  ]
+  var body: some View {
+    ScrollView(.horizontal, showsIndicators: false) {
+      HStack(alignment: .top, spacing: 12) {
+        ForEach(people.indices, id: \.self) { i in
+          let person = people[i]
+          Button {
+            select(person.1)
+          } label: {
+            VStack(spacing: 8) {
+              if let url = Bundle.main.url(
+                forResource: person.0, withExtension: "jpg", subdirectory: "artists"),
+                let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+              {
+                Image(decorative: image, scale: 1).resizable().scaledToFill().frame(
+                  width: 86, height: 86
+                ).clipShape(Circle())
+              }
+              Text(person.1).font(.subheadline.weight(.medium)).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            }.frame(width: 98)
+          }.buttonStyle(.plain)
+        }
+      }
+    }
+  }
+}
+
+struct TrackCover: View {
+  let track: Track
+  @EnvironmentObject private var library: Library
+  @State private var picture: CGImage?
+  var body: some View {
+    GeometryReader { geo in
+      Group {
+        if let picture {
+          Image(decorative: picture, scale: 1).resizable().scaledToFill()
+        } else {
+          Color.rose.opacity(0.12).overlay {
+            Image(systemName: "waveform").foregroundStyle(Color.rose)
+          }
+        }
+      }.frame(width: geo.size.width, height: geo.size.height)
+        .clipShape(RoundedRectangle(cornerRadius: min(22, geo.size.width * 0.22)))
+    }.task(id: track.id) {
+      picture = nil
+      let value = await Covers.shared.load(
+        track, file: library.file(track), account: library.navidrome)
+      if !Task.isCancelled { picture = value }
     }
   }
 }
@@ -543,7 +649,7 @@ struct PlayerPanel: View {
       switch tab {
       case 1: Picture(track: track)
       case 2: Words(track: track)
-      default: Art(name: track.title).aspectRatio(1, contentMode: .fit).frame(maxWidth: 290)
+      default: TrackCover(track: track).aspectRatio(1, contentMode: .fit).frame(maxWidth: 290)
       }
     }
   }

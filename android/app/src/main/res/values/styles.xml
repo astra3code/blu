@@ -8,4 +8,8 @@
         <item name="android:colorControlActivated">#F6B3C6</item>
         <item name="android:colorEdgeEffect">#F6B3C6</item>
     </style>
+    <color name="charcoal">#1C1C1D</color>
+    <style name="Blu.Launch" parent="Blu">
+        <item name="android:windowBackground">@drawable/launch</item>
+    </style>
 </resources>

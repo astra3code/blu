@@ -1,6 +1,14 @@
-# Blu 1.1 native previews
+# Blu 1.2 native previews
 
 These are separate applications in the Blu repository. They use system media players or Qt Multimedia, without a browser or a WebView. The website continues to build independently. The applications use the same genre art, link format and Invidious search and streaming contract as the web client.
+
+## Launch and artwork
+
+Blu welcomes you with its rose waveform on charcoal. The launch screen does not wait for a network response. Choose an artist portrait in Browse to search for their work. Photos come from Wikimedia Commons and are included with the apps. See **Settings → Photo credits** or [the credits file](public/artists/credits.txt) for photographers, sources and licenses.
+
+On Android, Browse shows recently played covers when listening history is enabled. The Tanzania chart loads public Apple Music chart metadata and cover images when connected. Tapping a chart entry searches for its title and artist. The offline message opens Downloads. Android also supplies artwork to the media session for compatible lock screens and notifications.
+
+Public track thumbnails use the corresponding video ID on the YouTube image CDN. Private tracks never use that CDN. Navidrome images come from the connected server, and compatible local files can supply embedded cover art. The desktop player reads embedded artwork as media loads. Thumbnails are cached separately from audio, so offline covers can disappear after cache cleanup. Items without an image retain the Blu waveform.
 
 ## Try the player
 

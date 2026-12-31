@@ -66,7 +66,17 @@ public final class MainActivity extends Activity implements Icons {
 
   @Override
   public void onCreate(Bundle state) {
+    setTheme(R.style.Blu);
     super.onCreate(state);
+    if (Build.VERSION.SDK_INT >= 31
+        && state == null
+        && Intent.ACTION_MAIN.equals(getIntent().getAction())
+        && android.animation.ValueAnimator.areAnimatorsEnabled()) {
+      getSplashScreen()
+          .setOnExitAnimationListener(
+              view ->
+                  view.animate().alpha(0f).setDuration(240).withEndAction(view::remove).start());
+    }
     db = Library.get(this);
     icons = Typeface.createFromAsset(getAssets(), "remixicon.ttf");
     try (InputStream stream = getAssets().open("covers.webp")) {
@@ -278,7 +288,7 @@ public final class MainActivity extends Activity implements Icons {
   }
 
   private ImageView tile(int n, int size) {
-    ImageView image = new ImageView(this);
+    ImageView image = new Artwork.Frame(this);
     if (sheet != null) {
       int w = sheet.getWidth() / 3;
       if (!tiles.containsKey(n))
@@ -292,12 +302,119 @@ public final class MainActivity extends Activity implements Icons {
   }
 
   private ImageView cover(Track t, int size) {
-    ImageView view = tile(Math.floorMod(t.id.hashCode(), 9), size);
-    if (t.local()) {
-      view.setImageResource(R.drawable.blu);
-      round(view, 0xff49313c, 13);
-    }
+    ImageView view = Artwork.view(this, t);
+    view.setLayoutParams(new LayoutParams(dp(size), dp(size)));
+    view.setImageResource(R.drawable.blu);
+    view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    round(view, PANEL, size > 100 ? 20 : 11);
     return view;
+  }
+
+  private LinearLayout strip() {
+    HorizontalScrollView shelf = new HorizontalScrollView(this);
+    shelf.setHorizontalScrollBarEnabled(false);
+    shelf.setOverScrollMode(View.OVER_SCROLL_NEVER);
+    LinearLayout cards = row();
+    cards.setGravity(Gravity.TOP);
+    shelf.addView(cards);
+    body.addView(shelf);
+    return cards;
+  }
+
+  private static final String[] NAMES = {
+    "Diamond Platnumz", "Tems", "Alikiba", "Ayra Starr", "Nandy", "Burna Boy"
+  };
+  private static final String[] PHOTOS = {"diamond", "tems", "alikiba", "ayra", "nandy", "burna"};
+
+  private void portraits() {
+    heading(artists);
+    LinearLayout cards = strip();
+    int size =
+        Math.min(100, Math.max(78, (getResources().getConfiguration().screenWidthDp - 80) / 4));
+    for (int i = 0; i < NAMES.length; i++) {
+      String artist = NAMES[i];
+      LinearLayout card = column();
+      card.setGravity(Gravity.CENTER_HORIZONTAL);
+      card.setPadding(0, 0, dp(12), 0);
+      ImageView portrait = new Artwork.Frame(this);
+      int key = 100 + i;
+      if (!tiles.containsKey(key)) {
+        try (InputStream in = getAssets().open("artists/" + PHOTOS[i] + ".jpg")) {
+          tiles.put(key, BitmapFactory.decodeStream(in));
+        } catch (IOException ignored) {
+        }
+      }
+      Bitmap photo = tiles.get(key);
+      portrait.setImageBitmap(photo);
+      if (photo != null) {
+        float zoom = (float) dp(size) / Math.min(photo.getWidth(), photo.getHeight());
+        Matrix focus = new Matrix();
+        focus.setScale(zoom, zoom);
+        focus.postTranslate(
+            (dp(size) - photo.getWidth() * zoom) * 0.5f,
+            (dp(size) - photo.getHeight() * zoom) * 0.28f);
+        portrait.setScaleType(ImageView.ScaleType.MATRIX);
+        portrait.setImageMatrix(focus);
+      }
+      round(portrait, PANEL, size / 2 + 1);
+      card.addView(portrait, dp(size), dp(size));
+      space(card, 8);
+      TextView label = text(artist, 13, INK);
+      label.setMaxLines(2);
+      label.setGravity(Gravity.CENTER);
+      card.addView(label, dp(size + 5), WRAP_CONTENT);
+      card.setFocusable(true);
+      card.setContentDescription(artist);
+      card.setOnClickListener(v -> find(artist));
+      cards.addView(card);
+    }
+  }
+
+  private void recentlyPlayed() {
+    if (!db.prefs.getBoolean("history", true)) return;
+    List<Track> played = db.collection("played");
+    if (played.isEmpty()) return;
+    heading(recent);
+    LinearLayout cards = strip();
+    List<Track> items = new ArrayList<>(played.subList(0, Math.min(played.size(), 8)));
+    int size =
+        Math.max(
+            128, Math.min(184, (getResources().getConfiguration().screenWidthDp - 58) * 44 / 100));
+    for (int i = 0; i < items.size(); i++) {
+      int n = i;
+      Track t = items.get(i);
+      LinearLayout card = column();
+      card.setPadding(0, 0, dp(16), 0);
+      card.addView(cover(t, size));
+      space(card, 9);
+      TextView title = text(t.title, 16, INK);
+      title.setMaxLines(1);
+      card.addView(title, dp(size), WRAP_CONTENT);
+      space(card, 2);
+      TextView artist = text(t.artist, 13, MUTED);
+      artist.setMaxLines(1);
+      card.addView(artist, dp(size), WRAP_CONTENT);
+      card.setFocusable(true);
+      card.setOnClickListener(v -> start(items, n));
+      cards.addView(card);
+    }
+  }
+
+  private void credits() {
+    try (Scanner scanner = new Scanner(getAssets().open("artists/credits.txt"), "UTF-8")) {
+      String info = scanner.useDelimiter("\\A").next();
+      TextView copy = text(info, 14, INK);
+      pad(copy, 20, 12);
+      copy.setTextIsSelectable(true);
+      ScrollView pane = new ScrollView(this);
+      pane.addView(copy);
+      new AlertDialog.Builder(this)
+          .setTitle(photos)
+          .setView(pane)
+          .setPositiveButton(android.R.string.ok, null)
+          .show();
+    } catch (IOException ignored) {
+    }
   }
 
   private void heading(int title) {
@@ -331,6 +448,7 @@ public final class MainActivity extends Activity implements Icons {
 
   private void draw() {
     root.removeAllViews();
+    chartArea = null;
     counters.clear();
     scrub = null;
     seeking = false;
@@ -342,6 +460,7 @@ public final class MainActivity extends Activity implements Icons {
               GradientDrawable.Orientation.TOP_BOTTOM, new int[] {0xff78515e, 0xff35282e, BG}));
     else root.setBackgroundColor(BG);
     scroll = new ScrollView(this);
+    scroll.setVerticalScrollBarEnabled(false);
     body = column();
     int width = getResources().getConfiguration().screenWidthDp;
     pad(body, Math.max(20, (width - 760) / 2), 14);
@@ -350,8 +469,18 @@ public final class MainActivity extends Activity implements Icons {
     LinearLayout top = row();
     body.addView(top);
     if (full || page == settings || page == queue) top.addView(icon(ARROW, back, this::back));
+    if (page == browse) {
+      ImageView mark = new ImageView(this);
+      mark.setImageResource(R.drawable.blu);
+      top.addView(mark, dp(38), dp(38));
+      top.addView(new Space(this), dp(6), 1);
+    }
     TextView title = text(s(page), full ? 18 : 30, INK);
     if (full) title.setGravity(Gravity.CENTER);
+    else {
+      title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+      title.setLetterSpacing(-0.035f);
+    }
     top.addView(title, flex());
     if (full) top.addView(icon(MORE, more, () -> actions(player.track)));
     else if (page != settings && page != queue)
@@ -394,37 +523,138 @@ public final class MainActivity extends Activity implements Icons {
     root.addView(nav);
   }
 
+  private List<Chart> chart = Collections.emptyList();
+  private LinearLayout chartArea;
+  private long nextChart;
+
+  private void chartShelf() {
+    chartArea = column();
+    body.addView(chartArea);
+    fillChart();
+    if (SystemClock.elapsedRealtime() < nextChart || !Catalog.online(this)) return;
+    nextChart = SystemClock.elapsedRealtime() + 60000;
+    io.submit(
+        () -> {
+          try {
+            List<Chart> data =
+                Chart.parse(
+                    new org.json.JSONObject(Catalog.json(Chart.FEED, false))
+                        .getJSONObject("feed")
+                        .getJSONArray("results"));
+            main.post(
+                () -> {
+                  if (isDestroyed()) return;
+                  chart = data;
+                  nextChart = SystemClock.elapsedRealtime() + 3600000;
+                  if (page == browse && chartArea != null) fillChart();
+                  for (Chart entry : data)
+                    if (entry.image != null)
+                      io.submit(
+                          () -> {
+                            try {
+                              Bitmap photo = Artwork.fetch(entry.image, false);
+                              main.post(
+                                  () -> {
+                                    entry.artwork = photo;
+                                    if (!isDestroyed() && page == browse && chartArea != null) {
+                                      ImageView view = chartArea.findViewWithTag(entry);
+                                      if (view != null && photo != null) view.setImageBitmap(photo);
+                                    }
+                                  });
+                            } catch (Exception ignored) {
+                            }
+                          });
+                });
+          } catch (Exception ignored) {
+          }
+        });
+  }
+
+  private void fillChart() {
+    chartArea.removeAllViews();
+    if (chart.isEmpty()) return;
+    space(chartArea, 22);
+    chartArea.addView(text(s(charts), 20, INK));
+    chartArea.addView(text("Apple Music", 13, MUTED));
+    space(chartArea, 8);
+    for (Chart entry : chart) {
+      LinearLayout row = row();
+      pad(row, 0, 6);
+      ImageView image = new Artwork.Frame(this);
+      image.setTag(entry);
+      image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+      round(image, PANEL, 11);
+      if (entry.artwork == null) image.setImageResource(R.drawable.blu);
+      else image.setImageBitmap(entry.artwork);
+      row.addView(image, dp(54), dp(54));
+      row.addView(meta(entry.name, entry.artist), flex());
+      TextView go = text(SEARCH, 20, MUTED);
+      go.setTypeface(icons);
+      pad(go, 10, 0);
+      row.addView(go);
+      row.setFocusable(true);
+      row.setOnClickListener(v -> find(entry.artist + " " + entry.name));
+      chartArea.addView(row);
+    }
+  }
+
   private void home() {
-    TextView find = button(s(search_hint), false, () -> go(search));
-    find.setGravity(Gravity.CENTER_VERTICAL);
-    find.setTextColor(MUTED);
-    body.addView(find);
-    if (!Catalog.online(this)) note(s(offline));
+    LinearLayout field = row();
+    round(field, PANEL, 18);
+    TextView glass = text(SEARCH, 21, MUTED);
+    glass.setTypeface(icons);
+    glass.setGravity(Gravity.CENTER);
+    field.addView(glass, dp(46), dp(50));
+    TextView prompt = text(s(search_hint), 14, MUTED);
+    prompt.setMaxLines(1);
+    field.addView(prompt, flex());
+    field.setContentDescription(s(search_hint));
+    field.setFocusable(true);
+    field.setOnClickListener(v -> go(search));
+    body.addView(field);
+    recentlyPlayed();
+    if (!Catalog.online(this)) {
+      space(body, 14);
+      LinearLayout offlineRow = row();
+      round(offlineRow, 0xff392d33, 16);
+      pad(offlineRow, 14, 10);
+      TextView message = text(s(offline), 14, INK);
+      offlineRow.addView(message, flex());
+      TextView open = text(DOWNLOAD, 22, ROSE);
+      open.setTypeface(icons);
+      open.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+      offlineRow.addView(open, dp(40), dp(36));
+      offlineRow.setContentDescription(s(offline) + " " + s(downloads));
+      offlineRow.setFocusable(true);
+      offlineRow.setOnClickListener(
+          v -> {
+            attempts = false;
+            filterText = "";
+            go(downloads);
+          });
+      body.addView(offlineRow);
+    }
     heading(genres);
     String[] labels = {"Bongo Flava", "Afrobeats", "Amapiano", "R&B", "Hip-hop"};
     String[] cities = {"Dar es Salaam", "Lagos", "Johannesburg", "Soul", "Rap"};
     int[] pics = {1, 0, 2, 3, 5};
-    HorizontalScrollView shelf = new HorizontalScrollView(this);
-    shelf.setHorizontalScrollBarEnabled(false);
-    LinearLayout albums = row();
-    shelf.addView(albums);
-    body.addView(shelf);
+    LinearLayout albums = strip();
+    int tileSize =
+        Math.min(
+            180, Math.max(122, (getResources().getConfiguration().screenWidthDp - 42) * 43 / 100));
     for (int i = 0; i < labels.length; i++) {
       String name = labels[i];
       LinearLayout card = column();
       card.setPadding(0, 0, dp(14), 0);
-      card.addView(tile(pics[i], 148));
+      card.addView(tile(pics[i], tileSize));
       space(card, 10);
       card.addView(text(name, 16, INK));
       card.addView(text(cities[i], 13, MUTED));
       card.setOnClickListener(v -> find(name + " hits"));
       albums.addView(card);
     }
-    List<Track> played = db.collection("played");
-    if (!played.isEmpty()) {
-      heading(recent);
-      rows(played.subList(0, Math.min(played.size(), 4)), false);
-    }
+    portraits();
+    if (!privateSearch && Catalog.online(this)) chartShelf();
     heading(picks);
     String[] names = {s(hits), s(pods), s(jazz), s(drive)};
     String[] terms = {"Bongo Flava · Singeli", "Kiswahili", "Live sessions", "Chill · Electronic"};
@@ -1073,6 +1303,8 @@ public final class MainActivity extends Activity implements Icons {
                 box.setError(s(invalid));
               }
             }));
+    space(body, 18);
+    body.addView(button(s(photos), false, this::credits));
   }
 
   private void toggle() {
@@ -1107,14 +1339,16 @@ public final class MainActivity extends Activity implements Icons {
     center.setGravity(Gravity.CENTER);
     center.addView(cover);
     body.addView(center);
-    space(body, 24);
+    space(body, 20);
     LinearLayout line = row();
     LinearLayout title = column();
     TextView heading = text(t.title, 21, INK);
     heading.setMaxLines(2);
     title.addView(heading);
     space(title, 5);
-    title.addView(text(t.artist, 14, MUTED));
+    TextView artist = text(t.artist, 15, MUTED);
+    artist.setMaxLines(1);
+    title.addView(artist);
     line.addView(title, flex());
     boolean fav = db.marked(t, "favorite");
     TextView heart =
