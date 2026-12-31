@@ -17,7 +17,7 @@ import { normalizeText, stripTopic } from "@utils";
 import { getCollection } from "@modules/library";
 import { getTrack } from "@modules/trackStore";
 
-type Rank = { rank: number; title: string; artist: string };
+type Rank = { rank: number; title: string; artist: string; cover?: string };
 let cached: { rows: Rank[]; until: number } | undefined;
 function find(query: string, filter = "all") {
   if (document.activeElement instanceof HTMLInputElement)
@@ -120,6 +120,20 @@ export default function Discovery(props: { focused: boolean }) {
                 onClick={() => find(row.artist + " " + row.title)}
               >
                 <b>{String(row.rank).padStart(2, "0")}</b>
+                <Show when={store.config.loadImage && row.cover}>
+                  <img
+                    src={row.cover}
+                    width="52"
+                    height="52"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    referrerpolicy="no-referrer"
+                    onError={(e) => {
+                      e.currentTarget.hidden = true;
+                    }}
+                  />
+                </Show>
                 <span>
                   <strong class="truncate">{row.title}</strong>
                   <small class="truncate">{row.artist}</small>

@@ -22,6 +22,14 @@ type Topic = readonly [
   subtitle: string,
   query: string,
 ];
+const spotlights = [
+  ["diamond", "Diamond Platnumz"],
+  ["tems", "Tems"],
+  ["alikiba", "Alikiba"],
+  ["ayra", "Ayra Starr"],
+  ["nandy", "Nandy"],
+  ["burna", "Burna Boy"],
+] as const;
 const genres: Topic[] = [
   [0, "Afrobeats", "Lagos", "Afrobeats hits"],
   [1, "Bongo Flava", "Dar es Salaam", "Bongo Flava hits"],
@@ -289,6 +297,43 @@ export default function Home(props: { category: string }) {
             </For>
           </div>
         </div>
+        <Show when={!spoken() && !store.offline && !store.search.focused}>
+          <div class="artist-shelf">
+            <h2>{t("home_artists")}</h2>
+            <div class="spotlights">
+              <For each={spotlights}>
+                {([key, artist]) => (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      store.nav.search.ref?.scrollTo({
+                        top: 0,
+                        behavior: "instant",
+                      });
+                      setStore((s) => {
+                        s.search.page = 1;
+                        s.search.results = [];
+                        s.config.searchFilter = "all";
+                      });
+                      void getSearchResults(true, artist, "all");
+                    }}
+                  >
+                    <Show when={store.config.loadImage}>
+                      <img
+                        width="96"
+                        height="96"
+                        src={"/artists/" + key + ".jpg"}
+                        alt=""
+                        decoding="async"
+                      />
+                    </Show>
+                    <strong>{artist}</strong>
+                  </button>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
         <Show when={!store.offline && !spoken() && !store.search.focused}>
           <Discovery focused={false} />
         </Show>

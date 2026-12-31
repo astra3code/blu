@@ -6,6 +6,11 @@ export default function () {
     <div class="about">
       <img class="about-logo" src="/logo/icon.svg" alt="Blu" />
       {t("about_description")}
+      <p>
+        <a target="_blank" rel="noopener" href="/artists/credits.txt">
+          {t("photo_credits")}
+        </a>
+      </p>
       <br />
       <p>
         {t("about_support_project")}&nbsp;

@@ -31,9 +31,71 @@
     <link rel="manifest" href="/manifest.webmanifest" />
 
     <title>Blu</title>
+    <style>
+      #blu-launch {
+        position: fixed;
+        inset: 0;
+        z-index: 2147483646;
+        display: grid;
+        align-content: center;
+        justify-items: center;
+        gap: 0.85rem;
+        color: #fff9fa;
+        font:
+          700 2.15rem/1 system-ui,
+          sans-serif;
+        letter-spacing: -0.055em;
+        background:
+          radial-gradient(
+            ellipse 50vmin 50vmin at 50% 46%,
+            #472e39,
+            transparent
+          ),
+          #1c1c1d;
+        pointer-events: none;
+        animation: blu-arrive 660ms ease-out forwards;
+      }
+      #blu-launch svg {
+        overflow: visible;
+        animation: blu-wave 490ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      @keyframes blu-wave {
+        from {
+          transform: scaleY(0.28);
+          opacity: 0.55;
+        }
+      }
+      @keyframes blu-arrive {
+        0%,
+        55% {
+          opacity: 1;
+        }
+        to {
+          opacity: 0;
+          visibility: hidden;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        #blu-launch {
+          display: none;
+        }
+      }
+    </style>
   </head>
 
   <body>
+    <div id="blu-launch" aria-hidden="true">
+      <svg viewBox="0 0 100 100" width="84" height="84">
+        <path
+          d="M22 43v14 M36 29v42 M50 20v60 M64 34v32 M78 43v14"
+          fill="none"
+          stroke="#f6b3c6"
+          stroke-linecap="round"
+          stroke-width="8"
+        />
+      </svg>
+      Blu
+    </div>
     <noscript>You need to enable JavaScript to run this app.</noscript>
     <script src="/src/index.tsx" type="module"></script>
   </body>
