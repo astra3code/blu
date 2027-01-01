@@ -1,0 +1,34 @@
+plugins { id 'com.android.application' }
+
+android {
+    namespace 'site.astrapanel.blu'
+    compileSdk 36
+    defaultConfig {
+        applicationId 'site.astrapanel.blu'
+        minSdk 26
+        targetSdk 36
+        versionCode 7
+        versionName '1.6-preview'
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.preview' }
+    }
+    sourceSets.main.assets.srcDir(layout.buildDirectory.dir('bluAssets'))
+}
+
+// Use the website's original artwork without keeping a second copy.
+def bluArt = tasks.register('bluArtwork', Sync) {
+    from '../../src/features/Search/covers.webp'
+    from('../../public/artists') { into 'artists' }
+    from '../../node_modules/remixicon/fonts/remixicon.ttf'
+    from '../../node_modules/remixicon/License'
+    into layout.buildDirectory.dir('bluAssets')
+}
+preBuild.dependsOn bluArt
+
+android.testOptions.unitTests.includeAndroidResources = true
+dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.9.3'
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.robolectric:robolectric:4.14.1'
+}

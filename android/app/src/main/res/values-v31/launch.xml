@@ -1,0 +1,6 @@
+<resources>
+    <style name="Blu.Launch" parent="Blu">
+        <item name="android:windowSplashScreenBackground">@color/charcoal</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_wave</item>
+    </style>
+</resources>

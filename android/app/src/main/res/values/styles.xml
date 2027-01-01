@@ -1,0 +1,19 @@
+<resources>
+    <style name="Blu" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#1C1C1D</item>
+        <item name="android:navigationBarColor">#1C1C1D</item>
+        <item name="android:statusBarColor">#1C1C1D</item>
+        <item name="android:colorAccent">#F6B3C6</item>
+        <item name="android:colorControlActivated">#F6B3C6</item>
+        <item name="android:colorEdgeEffect">#F6B3C6</item>
+    </style>
+    <color name="charcoal">#1C1C1D</color>
+    <style name="Blu.Launch" parent="Blu">
+        <item name="android:windowBackground">@drawable/launch</item>
+    </style>
+    <style name="Blu.VideoPicker" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#F6B3C6</item>
+        <item name="android:colorControlActivated">#F6B3C6</item>
+    </style>
+</resources>
