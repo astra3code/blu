@@ -64,7 +64,6 @@
     <string name="lyrics">Maneno</string>
     <string name="close">Funga</string>
     <string name="import_lrc">Leta LRC</string>
-    <string name="video_missing">Video haipatikani. Sauti bado inapatikana.</string>
     <string name="lyrics_hint">Leta faili la .lrc lenye muda. Gusa mstari ili kurukia sehemu hiyo.</string>
     <string name="bad_lrc">Chagua faili la UTF-8 .lrc lenye muda lisilozidi KB 512.</string>
     <string name="lyrics_saved">Maneno yamehifadhiwa</string>
@@ -146,4 +145,27 @@
     <string name="editor_picks">Gundua wasanii wapya na nyimbo maarufu</string>
     <string name="search_failed">Utafutaji haupatikani. Angalia muunganisho na ujaribu tena.</string>
     <string name="new_mix">Sasisha mapendekezo</string>
+    <string name="lyrics_title_loading">Inapakia maneno ya wimbo…</string>
+    <string name="video_missing">Kipengee hiki hakina video inayopatikana.</string>
+    <string name="video_finding">Inatafuta video…</string>
+    <string name="video_loading">Inapakia video…</string>
+    <string name="video_buffer">Inapakia sehemu inayofuata…</string>
+    <string name="video_fallback">Inajaribu chanzo kingine cha video…</string>
+    <string name="video_timed_out">Video imechukua muda mrefu kupakia.</string>
+    <string name="video_server_failed">Imeshindwa kuunganisha na chanzo cha video.</string>
+    <string name="video_stream_failed">Imeshindwa kucheza video hii.</string>
+    <string name="video_offline">Unganisha intaneti ili kutazama video hii.</string>
+    <string name="video_audio">Rudi kwenye sauti</string>
+    <string name="video_auto">Otomatiki</string>
+    <string name="video_original">Asili</string>
+    <string name="video_quality">Ubora wa video</string>
+    <string name="video_fit">Toshea</string>
+    <string name="video_fill">Jaza</string>
+    <string name="video_landscape">Skrini nzima</string>
+    <string name="video_exit">Toka skrini nzima</string>
+    <string name="video_show">Onyesha au ficha vidhibiti</string>
+    <string name="video_rewind">Rudi sekunde 10</string>
+    <string name="video_forward">Songa sekunde 10</string>
+    <string name="video_try_auto">Jaribu otomatiki</string>
+    <string name="video_audio_error">Sauti imesimama. Gusa cheza ili kujaribu tena.</string>
 </resources>

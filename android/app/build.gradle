@@ -7,8 +7,8 @@ android {
         applicationId 'site.astrapanel.blu'
         minSdk 26
         targetSdk 36
-        versionCode 5
-        versionName '1.4-preview'
+        versionCode 6
+        versionName '1.5-preview'
     }
     buildTypes {
         debug { applicationIdSuffix '.preview' }

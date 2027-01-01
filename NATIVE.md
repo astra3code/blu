@@ -1,6 +1,6 @@
 # Blu native previews
 
-Android 1.4 · Apple and Qt desktop 1.3
+Android 1.5 · Apple and Qt desktop 1.3
 
 These are separate applications in the Blu repository. They use system media players or Qt Multimedia, without a browser or a WebView. The website continues to build independently. The applications use the same genre art, link format and Invidious search and streaming contract as the web client.
 
@@ -25,6 +25,14 @@ On Android, For you blends up to 24 distinct library items, recent plays, chart 
 Blu checks the local file first. Public playback uses provider-hosted and regular audio options, remembering which public server last started playback for this session. A rejected or stalled source triggers another attempt with a fresh decoder. There are at most six decoder attempts and a 32-second startup deadline. Pausing, skipping and stopping invalidate earlier callbacks. A custom server stays exclusive. Navidrome and imported tracks never use the public resolver.
 
 If all options fail, Retry starts a new selection. The alternate action opens Downloads, Settings or the original public YouTube page, depending on the source and connection. External playback requires an explicit tap. The availability of public streaming depends on third-party services.
+
+## Android video
+
+Open **Now playing → Video**. Rotate the phone or tap the full screen icon. Tap the picture in landscape to show or hide the controls. Fit shows the complete frame. Fill crops the edges to fill the screen. The 10-second buttons, seek bar and play control follow the audio queue. Closing the picture preserves the current audio state.
+
+- **Auto** starts with the highest offered resolution up to 480p on a metered connection or 720p otherwise. If all available resolutions are higher, Blu tries the smallest first. Tap the quality button to select an offered resolution. The selection lasts for this video session. Auto can step down on failure. A specific selection keeps that resolution until you choose another one or tap **Try Auto**.
+- Blu can reuse the current track’s video links for three minutes after the audio lookup. The links are held in memory. Public video needs a connection even for saved audio. A local video file with audio plays from storage at its original resolution.
+- A missing first frame triggers another attempt after 5.5 seconds. Startup allows at most five decoder attempts and has a 16-second deadline. A buffering event lasting eight seconds after playback starts also triggers recovery. **Retry** requests fresh links. **Back to audio** closes the picture. A provider can omit video or return formats the device cannot play.
 
 ## Android player controls
 

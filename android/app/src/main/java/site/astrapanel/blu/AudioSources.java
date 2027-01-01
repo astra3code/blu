@@ -29,6 +29,15 @@ final class AudioSources {
   private final Track track;
   private final boolean custom;
   private String provider;
+  volatile VideoSources video;
+
+  static List<String> origins() {
+    List<String> list = new ArrayList<>(Arrays.asList(DEFAULTS));
+    String previous = lastWorking;
+    if (previous != null && list.remove(previous)) list.add(0, previous);
+    return list;
+  }
+
   private boolean direct;
   private int attempts;
 
@@ -37,11 +46,7 @@ final class AudioSources {
       throw new IOException("Not an online public track");
     String override = Library.get(context).prefs.getString("server", "");
     if (!override.isEmpty()) return new AudioSources(t, read, true, Catalog.origin(override));
-    AudioSources sources = new AudioSources(t, read, false, DEFAULTS);
-    String previous = lastWorking;
-    if (previous != null && sources.remaining.remove(previous))
-      sources.remaining.addFirst(previous);
-    return sources;
+    return new AudioSources(t, read, false, origins().toArray(new String[0]));
   }
 
   AudioSources(Track t, Metadata read, boolean custom, String... origins) {
@@ -111,6 +116,10 @@ final class AudioSources {
         JSONObject response = new JSONObject(metadata.read(api));
         if (!track.id.equals(response.optString("videoId", track.id))) continue;
         for (String link : formats(response, provider)) if (seen.add(link)) candidates.add(link);
+        if (!candidates.isEmpty()) {
+          List<VideoSources.Clip> clips = VideoSources.parse(response, provider);
+          video = clips.isEmpty() ? null : new VideoSources(provider, api, clips);
+        }
       } catch (java.net.SocketTimeoutException | java.net.UnknownHostException unreachable) {
         direct = false;
       } catch (JSONException | IOException invalid) {

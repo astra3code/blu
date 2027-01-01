@@ -64,7 +64,6 @@
     <string name="lyrics">Lyrics</string>
     <string name="close">Close</string>
     <string name="import_lrc">Import LRC</string>
-    <string name="video_missing">No playable video for this item. Audio stays available.</string>
     <string name="lyrics_hint">Import a timed .lrc file for this track. Tap a line to jump to it.</string>
     <string name="bad_lrc">Choose a UTF-8 .lrc file with timestamps, up to 512 KB.</string>
     <string name="lyrics_saved">Lyrics saved for this track</string>
@@ -146,4 +145,27 @@
     <string name="editor_picks">Explore new artists and popular releases</string>
     <string name="search_failed">Search is unavailable. Check your connection and retry.</string>
     <string name="new_mix">Refresh recommendations</string>
+    <string name="lyrics_title_loading">Loading lyrics…</string>
+    <string name="video_missing">No video track is available for this item.</string>
+    <string name="video_finding">Finding video…</string>
+    <string name="video_loading">Loading video…</string>
+    <string name="video_buffer">Buffering video…</string>
+    <string name="video_fallback">Trying another video stream…</string>
+    <string name="video_timed_out">Video took too long to load.</string>
+    <string name="video_server_failed">Could not reach a video source.</string>
+    <string name="video_stream_failed">This video stream could not play.</string>
+    <string name="video_offline">Connect to the internet to watch this video.</string>
+    <string name="video_audio">Back to audio</string>
+    <string name="video_auto">Auto</string>
+    <string name="video_original">Original</string>
+    <string name="video_quality">Video quality</string>
+    <string name="video_fit">Fit</string>
+    <string name="video_fill">Fill</string>
+    <string name="video_landscape">Full screen</string>
+    <string name="video_exit">Exit full screen</string>
+    <string name="video_show">Show or hide controls</string>
+    <string name="video_rewind">Back 10 seconds</string>
+    <string name="video_forward">Forward 10 seconds</string>
+    <string name="video_try_auto">Try Auto</string>
+    <string name="video_audio_error">Audio stopped. Tap play to retry.</string>
 </resources>

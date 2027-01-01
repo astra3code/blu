@@ -61,7 +61,7 @@ public class NativeFeaturesTest {
                   "[00:00]First marker\n[00:05]Second marker".getBytes(StandardCharsets.UTF_8)));
       PlayerExtras.importLyrics(a, t, uri);
       List<Track> selected = new ArrayList<>();
-      PlayerExtras words = new PlayerExtras(a, player, io, false, selected::add);
+      PlayerExtras words = new PlayerExtras(a, player, io, selected::add);
       words.show();
       io.submit(() -> {}).get(5, TimeUnit.SECONDS);
       Shadows.shadowOf(Looper.getMainLooper()).idle();
@@ -71,7 +71,7 @@ public class NativeFeaturesTest {
       LibraryScreenTest.find(screen, "Import LRC").performClick();
       assertEquals(Collections.singletonList(t), selected);
       assertFalse(words.isShowing());
-      PlayerExtras movie = new PlayerExtras(a, player, io, true, selected::add);
+      VideoDialog movie = new VideoDialog(a, player, io);
       movie.show();
       io.submit(() -> {}).get(5, TimeUnit.SECONDS);
       Shadows.shadowOf(Looper.getMainLooper()).idle();
@@ -129,8 +129,10 @@ public class NativeFeaturesTest {
                             .put("type", "video/mp4")
                             .put("height", 720)
                             .put("url", "http://example.org/insecure")));
-    assertEquals("https://example.org/picture", Catalog.videoFormat(data));
-    assertNull(Catalog.videoFormat(new JSONObject()));
+    assertEquals(
+        "https://example.org/picture",
+        VideoSources.ranked(VideoSources.parse(data, ""), 0, 720).get(0).url);
+    assertTrue(VideoSources.parse(new JSONObject(), "").isEmpty());
   }
 
   @Test
@@ -569,6 +571,396 @@ public class NativeFeaturesTest {
       assertNull(service.error);
     } finally {
       service.onDestroy();
+    }
+  }
+
+  private static final String MOVIE =
+      "{\"adaptiveFormats\":[{\"type\":\"audio/mp4\",\"url\":\"/first\"},"
+          + "{\"type\":\"video/mp4\",\"url\":\"/big\",\"height\":1080},"
+          + "{\"type\":\"video/webm\",\"url\":\"/web\",\"qualityLabel\":\"720p60\"},"
+          + "{\"type\":\"video/mp4\",\"url\":\"/hd\",\"height\":720},"
+          + "{\"type\":\"video/mp4\",\"url\":\"http://invalid.example/bad\",\"height\":2160},"
+          + "{\"type\":\"video/mp4\",\"url\":\"//invalid.example/bad\",\"height\":1440},"
+          + "{\"type\":\"video/mp4\",\"url\":\"https://user:pass@invalid.example/\",\"height\":240}],"
+          + "\"formatStreams\":[null,{\"mimeType\":\"video/mp4\",\"url\":\"/small\",\"quality\":\"360p\"}]}";
+  private static final String PROVIDER = "https://audio.example";
+
+  private static final class Output implements VideoLoader.Output {
+    final List<String> opened = new ArrayList<>();
+    int error;
+
+    public void message(int text) {}
+
+    public void open(VideoSources.Clip clip) {
+      opened.add(clip.url);
+    }
+
+    public void failed(int reason) {
+      error = reason;
+    }
+  }
+
+  @Test
+  public void videoReusesAudioResponseAndShowsOnlyRealChoices() throws Exception {
+    Track item = new Track("fixture5555", "Title", "Test");
+    AudioSources audio = new AudioSources(item, url -> MOVIE, true, PROVIDER);
+    assertEquals(PROVIDER + "/first", audio.next());
+    assertTrue(audio.video.usable(Collections.singletonList(PROVIDER)));
+    assertFalse(audio.video.usable(Collections.singletonList("https://other.example")));
+    assertEquals(4, audio.video.clips.size());
+    assertEquals(360, VideoSources.ranked(audio.video.clips, 0, 480).get(0).height);
+    Output out = new Output();
+    ExecutorService io = Executors.newSingleThreadExecutor();
+    VideoLoader loader =
+        new VideoLoader(
+            item,
+            720,
+            io,
+            url -> {
+              throw new AssertionError("unexpected lookup");
+            },
+            out);
+    try {
+      loader.begin(Collections.singletonList(PROVIDER), audio.video);
+      assertEquals(Arrays.asList(1080, 720, 360), loader.heights());
+      assertEquals(Collections.singletonList(PROVIDER + "/hd"), out.opened);
+      loader.reject();
+      assertEquals(PROVIDER + "/small", out.opened.get(1));
+      loader.select(1080);
+      assertEquals(PROVIDER + "/big", out.opened.get(2));
+      loader.frame();
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(25, TimeUnit.SECONDS);
+      assertEquals(0, out.error);
+      assertEquals(3, out.opened.size());
+      assertFalse(audio.video.usable(Collections.singletonList("https://other.example")));
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(180, TimeUnit.SECONDS);
+      assertFalse(audio.video.usable(Collections.singletonList(PROVIDER)));
+    } finally {
+      loader.stop();
+      io.shutdownNow();
+    }
+  }
+
+  @Test
+  public void videoDeadlineAndCancellationIgnoreLateResponses() throws Exception {
+    Track item = new Track("fixture6666", "Title", "Test");
+    ExecutorService io = Executors.newFixedThreadPool(2);
+    CountDownLatch entered = new CountDownLatch(2), release = new CountDownLatch(1);
+    Output out = new Output();
+    VideoLoader loader =
+        new VideoLoader(
+            item,
+            720,
+            io,
+            url -> {
+              entered.countDown();
+              try {
+                release.await(3, TimeUnit.SECONDS);
+              } catch (InterruptedException ignored) {
+              }
+              return MOVIE;
+            },
+            out);
+    try {
+      loader.begin(Collections.singletonList(PROVIDER), null);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(1300, TimeUnit.MILLISECONDS);
+      assertTrue(entered.await(2, TimeUnit.SECONDS));
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(16, TimeUnit.SECONDS);
+      assertEquals(R.string.video_timed_out, out.error);
+      release.countDown();
+      io.shutdown();
+      assertTrue(io.awaitTermination(3, TimeUnit.SECONDS));
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      assertTrue(out.opened.isEmpty());
+    } finally {
+      release.countDown();
+      loader.stop();
+      io.shutdownNow();
+    }
+  }
+
+  @Test
+  public void videoDecoderStallsAndPinnedQualityRecover() throws Exception {
+    Track item = new Track("fixture7777", "Title", "Test");
+    ExecutorService io = Executors.newSingleThreadExecutor();
+    Output out = new Output();
+    List<String> urls = new CopyOnWriteArrayList<>();
+    VideoLoader loader =
+        new VideoLoader(
+            item,
+            720,
+            io,
+            url -> {
+              urls.add(url);
+              return url.endsWith("local=true") ? MOVIE : "{}";
+            },
+            out);
+    try {
+      loader.begin(Collections.singletonList(PROVIDER), null);
+      pump(() -> !out.opened.isEmpty());
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(5600, TimeUnit.MILLISECONDS);
+      assertEquals(Arrays.asList(PROVIDER + "/hd", PROVIDER + "/small"), out.opened);
+      loader.frame();
+      loader.buffering(true);
+      loader.buffering(false);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(9, TimeUnit.SECONDS);
+      assertEquals(2, out.opened.size());
+      loader.select(1080);
+      loader.reject();
+      pump(() -> out.error != 0);
+      assertEquals(R.string.video_stream_failed, out.error);
+      assertEquals(3, out.opened.size());
+      assertEquals(2, urls.size());
+      for (String url : urls) assertTrue(url.startsWith(PROVIDER + "/api/v1/videos/fixture7777"));
+      loader.select(0);
+      assertEquals(PROVIDER + "/hd", out.opened.get(3));
+      loader.stop();
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(40, TimeUnit.SECONDS);
+      assertEquals(4, out.opened.size());
+    } finally {
+      loader.stop();
+      io.shutdownNow();
+    }
+  }
+
+  @Test
+  public void videoPrivateAndMismatchedItemsNeverReachTheDecoder() throws Exception {
+    Track item = new Track("fixture8888", "Title", "Test");
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            VideoSources.requests(
+                Track.imported("Private", "Me"), Collections.singletonList(PROVIDER), null));
+    assertThrows(
+        IllegalArgumentException.class,
+        () ->
+            VideoSources.requests(
+                new Track("nd-0123456789abcdef-NDI", "Private", "Me"),
+                Collections.singletonList(PROVIDER),
+                null));
+    assertThrows(
+        IOException.class,
+        () ->
+            VideoSources.fetch(
+                item,
+                PROVIDER + "/api/v1/videos/" + item.id,
+                url -> "{\"videoId\":\"fixture9999\"}"));
+  }
+
+  private static View byDescription(View v, String desc) {
+    if (v.getContentDescription() != null && v.getContentDescription().toString().startsWith(desc))
+      return v;
+    if (v instanceof android.view.ViewGroup) {
+      android.view.ViewGroup g = (android.view.ViewGroup) v;
+      for (int i = 0; i < g.getChildCount(); i++) {
+        View found = byDescription(g.getChildAt(i), desc);
+        if (found != null) return found;
+      }
+    }
+    return null;
+  }
+
+  @Test
+  public void videoDialogRotateResizeChooseAndRestorePreservesAudio() throws Exception {
+    Track item = new Track("fixture9999", "Test landscape", "Artist");
+    Playback audio = playbackFixture(item);
+    audio.metadata = url -> MOVIE;
+    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+        org.robolectric.shadows.util.DataSource.toDataSource(PROVIDER + "/first"),
+        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(60000, 0));
+    ExecutorService io = Executors.newSingleThreadExecutor();
+    try (org.robolectric.android.controller.ActivityController<android.app.Activity> c =
+        Robolectric.buildActivity(android.app.Activity.class).setup()) {
+      audio.start(Collections.singletonList(item), 0);
+      pump(audio::isPlaying);
+      android.app.Activity host = c.get();
+      int initial = host.getRequestedOrientation();
+      VideoDialog movie = new VideoDialog(host, audio, io);
+      movie.show();
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
+      View decor = movie.getWindow().getDecorView();
+      android.view.ViewGroup content = movie.findViewById(android.R.id.content);
+      View root = content.getChildAt(0);
+      assertNotNull(LibraryScreenTest.find(decor, "Loading video…"));
+      assertNull(LibraryScreenTest.find(decor, host.getString(R.string.preparing)));
+      View display = byDescription(root, "Full screen");
+      display.performClick();
+      assertEquals(
+          android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE,
+          host.getRequestedOrientation());
+      root.measure(
+          View.MeasureSpec.makeMeasureSpec(780, View.MeasureSpec.EXACTLY),
+          View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY));
+      root.layout(0, 0, 780, 360);
+      assertSame(display, byDescription(root, "Exit full screen"));
+      LibraryScreenTest.find(root, "Fit").performClick();
+      assertNotNull(LibraryScreenTest.find(root, "Fill"));
+      byDescription(root, "Video quality").performClick();
+      android.app.AlertDialog menu =
+          org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+      assertEquals(4, menu.getListView().getCount());
+      assertEquals("1080p", menu.getListView().getItemAtPosition(1));
+      org.robolectric.Shadows.shadowOf(menu).clickOnItem(1);
+      assertNotNull(byDescription(root, "Video quality, 1080p"));
+      assertTrue(audio.isPlaying());
+      movie.onBackPressed();
+      assertEquals(
+          android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
+          host.getRequestedOrientation());
+      movie.dismiss();
+      assertEquals(initial, host.getRequestedOrientation());
+      assertTrue(audio.isPlaying());
+      assertSame(item, audio.track);
+    } finally {
+      audio.stop();
+      audio.onDestroy();
+      io.shutdownNow();
+    }
+  }
+
+  @Test
+  public void videoSurfaceUsesAMutedDecoderAndDropsOldCallbacks() throws Exception {
+    Track item = new Track("testvideo01", "Test", "Artist");
+    Playback audio = playbackFixture(item);
+    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+        org.robolectric.shadows.util.DataSource.toDataSource(PROVIDER + "/first"),
+        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(60000, 0));
+    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+        org.robolectric.shadows.util.DataSource.toDataSource(PROVIDER + "/hd"),
+        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(60000, 0));
+    try (org.robolectric.android.controller.ActivityController<android.app.Activity> c =
+        Robolectric.buildActivity(android.app.Activity.class).setup()) {
+      audio.start(Collections.singletonList(item), 0);
+      pump(audio::isPlaying);
+      List<org.robolectric.shadows.ShadowMediaPlayer> players = new ArrayList<>();
+      org.robolectric.shadows.ShadowMediaPlayer.setCreateListener(
+          (p, shadow) -> {
+            org.robolectric.util.ReflectionHelpers.setField(shadow, "videoHeight", 720);
+            org.robolectric.util.ReflectionHelpers.setField(shadow, "videoWidth", 1280);
+            players.add(shadow);
+          });
+      List<String> events = new ArrayList<>();
+      VideoSurface surface =
+          new VideoSurface(
+              c.get(),
+              audio,
+              new VideoSurface.Listener() {
+                public void frame() {
+                  events.add("frame");
+                }
+
+                public void buffering(boolean waiting) {
+                  events.add(waiting ? "buffer" : "resume");
+                }
+
+                public void rejected() {
+                  events.add("reject");
+                }
+              });
+      c.get().setContentView(surface);
+      android.graphics.SurfaceTexture texture = new android.graphics.SurfaceTexture(false);
+      try {
+        surface.onSurfaceTextureAvailable(texture, 640, 360);
+        VideoSources.Clip clip = new VideoSources.Clip(PROVIDER + "/hd", 720, 0);
+        surface.open(clip);
+        pump(() -> players.size() == 1);
+        Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
+        surface.onSurfaceTextureUpdated(texture);
+        assertEquals(Collections.singletonList("frame"), events);
+        assertEquals(0f, players.get(0).getLeftVolume(), 0);
+        assertEquals(0f, players.get(0).getRightVolume(), 0);
+        players.get(0).invokeInfoListener(android.media.MediaPlayer.MEDIA_INFO_BUFFERING_START, 0);
+        players.get(0).invokeInfoListener(android.media.MediaPlayer.MEDIA_INFO_BUFFERING_END, 0);
+        players.get(0).invokeErrorListener(1, -1004);
+        surface.open(clip);
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(Arrays.asList("frame", "buffer", "resume"), events);
+        assertEquals(2, players.size());
+        surface.seek(12000);
+        players.get(1).invokeErrorListener(1, -1004);
+        pump(() -> events.contains("reject"));
+        assertTrue(audio.isPlaying());
+      } finally {
+        surface.clear();
+        surface.onSurfaceTextureDestroyed(texture);
+        texture.release();
+      }
+    } finally {
+      audio.stop();
+      audio.onDestroy();
+    }
+  }
+
+  @Test
+  public void videoTriesFreshHostBeforeExhaustingOneSetOfLinks() throws Exception {
+    Track item = new Track("testvideo02", "Test", "Artist");
+    AudioSources audio = new AudioSources(item, url -> MOVIE, false, PROVIDER);
+    audio.next();
+    ExecutorService io = Executors.newSingleThreadExecutor();
+    Output out = new Output();
+    List<String> calls = new CopyOnWriteArrayList<>();
+    VideoLoader loader =
+        new VideoLoader(
+            item,
+            720,
+            io,
+            url -> {
+              calls.add(url);
+              return "{\"formatStreams\":[{\"container\":\"mp4\",\"resolution\":\"480p\",\"url\":\"/fresh\"}]}";
+            },
+            out);
+    try {
+      loader.begin(Arrays.asList(PROVIDER, "https://backup.example"), audio.video);
+      loader.reject();
+      loader.reject();
+      pump(() -> out.opened.size() == 3);
+      assertEquals("https://backup.example/fresh", out.opened.get(2));
+      assertEquals(
+          Collections.singletonList("https://backup.example/api/v1/videos/testvideo02?local=true"),
+          calls);
+      loader.frame();
+      loader.buffering(true);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(8100, TimeUnit.MILLISECONDS);
+      assertEquals(4, out.opened.size());
+    } finally {
+      loader.stop();
+      io.shutdownNow();
+    }
+  }
+
+  @Test
+  public void videoRetryReadsFreshMetadataWithoutChangingTheAudio() throws Exception {
+    Track item = new Track("testvideo03", "Test", "Artist");
+    Playback player = playbackFixture(item);
+    player.track = item;
+    ExecutorService io = Executors.newSingleThreadExecutor();
+    Output out = new Output();
+    java.util.concurrent.atomic.AtomicInteger calls =
+        new java.util.concurrent.atomic.AtomicInteger();
+    VideoLoader loader =
+        new VideoLoader(
+            item,
+            720,
+            io,
+            url -> {
+              if (calls.incrementAndGet() <= 2) throw new IOException("provider unavailable");
+              return MOVIE;
+            },
+            out);
+    try {
+      loader.start(player, null);
+      pump(() -> out.error != 0);
+      assertEquals(R.string.video_server_failed, out.error);
+      loader.start(player, null);
+      pump(() -> !out.opened.isEmpty());
+      assertEquals(PROVIDER + "/hd", out.opened.get(0));
+      assertSame(item, player.track);
+      assertEquals(3, calls.get());
+    } finally {
+      loader.stop();
+      io.shutdownNow();
+      player.stop();
+      player.onDestroy();
     }
   }
 }

@@ -16,14 +16,6 @@ final class Catalog {
     "https://y.com.sb",
     "https://watch.privacy.com.de"
   };
-  private static final String[] STREAM = {
-    "https://yt.omada.cafe",
-    "https://invidious.f5.si",
-    "https://yt.chocolatemoo53.com",
-    "https://invi.susurrando.com",
-    "https://eu.yt.chocolatemoo53.com",
-    "https://invidious.darkness.services"
-  };
 
   static boolean online(Context c) {
     ConnectivityManager mgr = c.getSystemService(ConnectivityManager.class);
@@ -60,7 +52,7 @@ final class Catalog {
     HttpURLConnection conn = (HttpURLConnection) secure(url).openConnection();
     conn.setInstanceFollowRedirects(redirects);
     conn.setUseCaches(false);
-    conn.setConnectTimeout(5000);
+    conn.setConnectTimeout(Math.min(5000, timeout));
     conn.setReadTimeout(timeout);
     conn.setRequestProperty("Accept-Encoding", "identity");
     try {
@@ -77,12 +69,17 @@ final class Catalog {
   }
 
   static String json(String url, boolean redirects) throws IOException {
-    HttpURLConnection conn = open(url, 6500, redirects);
+    return json(url, redirects, 6500);
+  }
+
+  static String json(String url, boolean redirects, int timeout) throws IOException {
+    HttpURLConnection conn = open(url, timeout, redirects);
     try (InputStream in = conn.getInputStream();
         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
       byte[] chunk = new byte[8192];
       int count;
       while ((count = in.read(chunk)) != -1) {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
         if (out.size() + count > 2 * 1024 * 1024) throw new IOException("Response too large");
         out.write(chunk, 0, count);
       }
@@ -114,57 +111,6 @@ final class Catalog {
     }
     if (answered) return Collections.emptyList();
     throw new IOException("No search provider available");
-  }
-
-  static String video(Context c, Track t) throws IOException {
-    if (t.local()) {
-      File local = Library.get(c).audio(t);
-      if (local.isFile()) return local.getAbsolutePath();
-    }
-    if (!t.publicTrack()) throw new IOException();
-    for (String server : servers(c, STREAM)) {
-      if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-      try {
-        JSONObject data = new JSONObject(json(server + "/api/v1/videos/" + t.id));
-        String best = videoFormat(data);
-        if (best != null) return best;
-      } catch (JSONException | IOException ignored) {
-      }
-    }
-    throw new IOException("No video");
-  }
-
-  static String videoFormat(JSONObject data) {
-    int score = -1;
-    String result = null;
-    for (String key : new String[] {"adaptiveFormats", "formatStreams"}) {
-      JSONArray formats = data.optJSONArray(key);
-      if (formats == null) continue;
-      for (int i = 0; i < formats.length(); i++) {
-        JSONObject f = formats.optJSONObject(i);
-        if (f == null || !f.optString("type").startsWith("video/")) continue;
-        String url = f.optString("url");
-        try {
-          secure(url);
-        } catch (IOException invalid) {
-          continue;
-        }
-        int height = f.optInt("height", 0);
-        if (height == 0)
-          try {
-            height =
-                Integer.parseInt(f.optString("qualityLabel", f.optString("quality")).split("p")[0]);
-          } catch (Exception ignored) {
-          }
-        int rank = height > 720 ? 1 : Math.max(2, height);
-        if (f.optString("type").startsWith("video/mp4") && height <= 720) rank += 800;
-        if (rank > score) {
-          score = rank;
-          result = url;
-        }
-      }
-    }
-    return result;
   }
 
   static String stream(Context c, Track track) throws IOException {

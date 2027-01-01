@@ -51,7 +51,7 @@ public final class MainActivity extends Activity implements Icons {
   private int searchId;
   private boolean privateSearch;
   private Track lyricsTarget;
-  private PlayerExtras extras;
+  private Dialog extras;
   private boolean syncing, connecting;
   private final ServiceConnection connection =
       new ServiceConnection() {
@@ -132,6 +132,12 @@ public final class MainActivity extends Activity implements Icons {
     s.putString("query", query);
     s.putBoolean("privateSearch", privateSearch);
     s.putSerializable("lyricsTarget", lyricsTarget);
+  }
+
+  @Override
+  public void onConfigurationChanged(android.content.res.Configuration configuration) {
+    super.onConfigurationChanged(configuration);
+    if (root != null) refresh();
   }
 
   @Override
@@ -1348,19 +1354,24 @@ public final class MainActivity extends Activity implements Icons {
   private void showExtra(boolean watch) {
     if (player == null || player.track == null) return;
     extras =
-        new PlayerExtras(
-            this,
-            player,
-            io,
-            watch,
-            t -> {
-              lyricsTarget = t;
-              startActivityForResult(
-                  new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                      .setType("*/*")
-                      .addCategory(Intent.CATEGORY_OPENABLE),
-                  9);
-            });
+        watch
+            ? new VideoDialog(this, player, io)
+            : new PlayerExtras(
+                this,
+                player,
+                io,
+                t -> {
+                  lyricsTarget = t;
+                  startActivityForResult(
+                      new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                          .setType("*/*")
+                          .addCategory(Intent.CATEGORY_OPENABLE),
+                      9);
+                });
+    extras.setOnDismissListener(
+        d -> {
+          if (extras == d) extras = null;
+        });
     extras.show();
   }
 

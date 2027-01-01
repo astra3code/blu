@@ -6,7 +6,6 @@ import static site.astrapanel.blu.R.string.*;
 import android.app.*;
 import android.content.*;
 import android.graphics.*;
-import android.media.*;
 import android.net.Uri;
 import android.os.*;
 import android.view.*;
@@ -32,14 +31,12 @@ final class PlayerExtras extends Dialog {
   private final SeekBar seek;
   private final FrameLayout stage;
   private Future<?> request;
-  private VideoView video;
-  private boolean ready, dragging;
+  private boolean dragging;
   private ListView list;
   private List<TimedText> lines;
   private int highlighted = -1;
 
-  PlayerExtras(
-      Activity a, Playback p, ExecutorService executor, boolean watch, Consumer<Track> importer) {
+  PlayerExtras(Activity a, Playback p, ExecutorService executor, Consumer<Track> importer) {
     super(a, android.R.style.Theme_Material_NoActionBar);
     host = a;
     player = p;
@@ -53,21 +50,20 @@ final class PlayerExtras extends Dialog {
     LinearLayout header = new LinearLayout(a);
     header.setGravity(Gravity.CENTER_VERTICAL);
     header.setPadding(margin, 0, margin, 0);
-    TextView title = label(a.getString(watch ? video_title : lyrics), 19);
+    TextView title = label(a.getString(lyrics), 19);
     header.addView(title, new LinearLayout.LayoutParams(0, WRAP_CONTENT, 1));
-    if (!watch)
-      header.addView(
-          action(
-              import_lrc,
-              () -> {
-                dismiss();
-                importer.accept(item);
-              }));
+    header.addView(
+        action(
+            import_lrc,
+            () -> {
+              dismiss();
+              importer.accept(item);
+            }));
     header.addView(action(close, this::dismiss));
     panel.addView(header);
     stage = new FrameLayout(a);
     panel.addView(stage, new LinearLayout.LayoutParams(MATCH_PARENT, 0, 1));
-    status = label(a.getString(preparing), 16);
+    status = label(a.getString(lyrics_title_loading), 16);
     status.setGravity(Gravity.CENTER);
     status.setPadding(margin, 0, margin, 0);
     stage.addView(status, MATCH_PARENT, MATCH_PARENT);
@@ -104,14 +100,7 @@ final class PlayerExtras extends Dialog {
     controls.addView(seek, new LinearLayout.LayoutParams(0, dp(54), 1));
     panel.addView(controls);
     setContentView(panel);
-    setOnDismissListener(
-        d -> {
-          main.removeCallbacksAndMessages(null);
-          if (request != null) request.cancel(true);
-          if (video != null) video.stopPlayback();
-        });
-    if (watch) startVideo();
-    else loadLyrics();
+    loadLyrics();
   }
 
   private int dp(int n) {
@@ -144,59 +133,9 @@ final class PlayerExtras extends Dialog {
 
   @Override
   protected void onStop() {
-    main.removeCallbacks(tick);
+    main.removeCallbacksAndMessages(null);
+    if (request != null) request.cancel(true);
     super.onStop();
-  }
-
-  private void startVideo() {
-    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-    stage.setBackgroundColor(Color.BLACK);
-    video = new VideoView(host);
-    video.setAudioFocusRequest(AudioManager.AUDIOFOCUS_NONE);
-    stage.addView(
-        video, 0, new FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.CENTER));
-    video.setOnErrorListener(
-        (p, a, b) -> {
-          videoError();
-          return true;
-        });
-    video.setOnPreparedListener(
-        p -> {
-          p.setVolume(0, 0);
-          if (p.getVideoWidth() == 0 && p.getVideoHeight() == 0) {
-            boolean picture = false;
-            for (MediaPlayer.TrackInfo info : p.getTrackInfo())
-              if (info.getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO)
-                picture = true;
-            if (!picture) {
-              videoError();
-              return;
-            }
-          }
-          status.setVisibility(View.GONE);
-          ready = true;
-          video.seekTo(player.position());
-        });
-    request =
-        io.submit(
-            () -> {
-              try {
-                String url = Catalog.video(host, item);
-                main.post(
-                    () -> {
-                      if (isShowing()) video.setVideoPath(url);
-                    });
-              } catch (Exception e) {
-                main.post(this::videoError);
-              }
-            });
-  }
-
-  private void videoError() {
-    ready = false;
-    status.setText(video_missing);
-    status.setVisibility(View.VISIBLE);
-    if (video != null) video.setVisibility(View.GONE);
   }
 
   private static File textFile(Activity a, Track t) {
@@ -298,11 +237,6 @@ final class PlayerExtras extends Dialog {
           if (!dragging) {
             seek.setMax(Math.max(1, player.duration));
             seek.setProgress(at);
-          }
-          if (ready && video != null) {
-            if (Math.abs(at - video.getCurrentPosition()) > 650) video.seekTo(at);
-            if (player.isPlaying() && !video.isPlaying()) video.start();
-            if (!player.isPlaying() && video.isPlaying()) video.pause();
           }
           if (lines != null) {
             int next = TimedText.active(lines, at);

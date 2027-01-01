@@ -12,4 +12,8 @@
     <style name="Blu.Launch" parent="Blu">
         <item name="android:windowBackground">@drawable/launch</item>
     </style>
+    <style name="Blu.VideoPicker" parent="android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#F6B3C6</item>
+        <item name="android:colorControlActivated">#F6B3C6</item>
+    </style>
 </resources>

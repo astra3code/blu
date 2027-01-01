@@ -295,6 +295,11 @@ public final class Playback extends Service {
 
   private int generation;
   private AudioSources sources;
+
+  VideoSources videoSources(Track selection) {
+    return track == selection && sources != null ? sources.video : null;
+  }
+
   AudioSources.Metadata metadata = Catalog::json;
   private boolean fromDisk, recovering;
   private int opens;
