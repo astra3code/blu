@@ -63,6 +63,14 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
   private final Rect safe = new Rect();
 
   VideoDialog(Activity a, Playback player, ExecutorService io) {
+    this(a, player, io, () -> VideoSurface.create(a.getApplicationContext()));
+  }
+
+  VideoDialog(
+      Activity a,
+      Playback player,
+      ExecutorService io,
+      java.util.function.Supplier<androidx.media3.exoplayer.ExoPlayer> factory) {
     super(a, R.style.Blu);
     host = a;
     audio = player;
@@ -84,7 +92,7 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
     stage = new FrameLayout(a);
     stage.setClipToOutline(true);
     stage.setBackground(round(Color.BLACK, 16));
-    picture = new VideoSurface(a, audio, this);
+    picture = new VideoSurface(a, audio, this, factory);
     stage.addView(picture, MATCH_PARENT, MATCH_PARENT);
     cover = Artwork.view(a, item);
     cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -117,7 +125,7 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
     stage.addView(notice, MATCH_PARENT, MATCH_PARENT);
     stage.setOnClickListener(
         v -> {
-          if (wide && showingFrame && !waiting && audio.error == null) showControls(!controls);
+          if (wide && showingFrame && !waiting) showControls(!controls);
         });
     stage.setContentDescription(s(video_show));
 
@@ -415,8 +423,6 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
   private void showControls(boolean show) {
     controls = show || !wide;
     deferHide();
-    if (wide && showingFrame && audio.error != null) notice.setPadding(dp(10), 0, dp(10), dp(114));
-    else notice.setPadding(dp(12), 0, dp(12), 0);
     int visibility = controls ? View.VISIBLE : View.INVISIBLE;
     header.setVisibility(visibility);
     actions.setVisibility(visibility);
@@ -471,7 +477,6 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
     if (audio.duration <= 0) return;
     at = Math.max(0, Math.min(audio.duration, at));
     audio.seek(at);
-    picture.seek(at);
     deferHide();
   }
 
@@ -496,7 +501,8 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
     root.setKeepScreenOn(active && !failed);
   }
 
-  private void restart() {
+  @Override
+  public void restart() {
     if (loader.selected() != 0) loader.select(0);
     else loader.start(host, null);
   }
@@ -504,6 +510,7 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
   @Override
   public void message(int text) {
     picture.clear();
+    audio.videoWaiting(picture, true, 0);
     showingFrame = waiting = failed = false;
     resolution = 0;
     cover.setVisibility(View.VISIBLE);
@@ -517,8 +524,7 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
 
   @Override
   public void open(VideoSources.Clip clip) {
-    resolution = clip.height;
-    updateSizing();
+    // A resolved address is only a candidate. Auto displays the decoded height after first frame.
     picture.open(clip);
   }
 
@@ -526,6 +532,8 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
   public void failed(int reason) {
     message(reason);
     failed = true;
+    audio.videoFailed(picture);
+    refreshTransport();
     spinner.setVisibility(View.GONE);
     if (reason != video_missing || item.publicTrack()) {
       recovery.setVisibility(View.VISIBLE);
@@ -535,14 +543,24 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
   }
 
   @Override
-  public void rejected() {
-    loader.reject();
+  public void rejected(int reason) {
+    loader.reject(reason);
   }
 
   @Override
-  public void frame() {
+  public void tracksReady() {
+    if (running && !failed && !showingFrame) {
+      loader.tracksReady();
+      status.setText(video_preparing_picture);
+    }
+  }
+
+  @Override
+  public void frame(int height) {
     if (!running || failed) return;
     loader.frame();
+    resolution = height;
+    updateSizing();
     showingFrame = true;
     cover.setVisibility(View.GONE);
     buffering(false);
@@ -552,36 +570,30 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
   public void buffering(boolean stalled) {
     if (!showingFrame || failed) return;
     waiting = stalled;
+    audio.videoWaiting(picture, stalled, picture.duration());
     loader.buffering(stalled);
-    renderNotice();
-  }
-
-  private void renderNotice() {
-    if (!showingFrame) return;
-    boolean error = audio.error != null;
-    if (waiting || error) {
-      status.setText(error ? video_audio_error : video_buffer);
-      spinner.setVisibility(error ? View.GONE : View.VISIBLE);
-      notice.setVisibility(View.VISIBLE);
-    } else notice.setVisibility(View.GONE);
+    status.setText(video_buffer);
+    spinner.setVisibility(stalled ? View.VISIBLE : View.GONE);
+    notice.setVisibility(stalled ? View.VISIBLE : View.GONE);
     showControls(true);
   }
 
-  private boolean audioFailed;
+  @Override
+  public void ended() {
+    if (!running || !audio.owns(picture)) return;
+    audio.videoEnded(picture);
+    dismiss();
+  }
+
   private final Runnable tick =
       new Runnable() {
         public void run() {
           if (!running) return;
-          if (audio.track != item || host.isFinishing()) {
+          if (audio.track != item || !audio.owns(picture) || host.isFinishing()) {
             dismiss();
             return;
           }
           refreshTransport();
-          picture.sync();
-          if (audioFailed != (audio.error != null)) {
-            audioFailed = audio.error != null;
-            renderNotice();
-          }
           if (wide && showingFrame && !waiting && !dragging && picker == null) {
             if (!audio.isPlaying() && !controls) showControls(true);
             if (controls
@@ -598,7 +610,9 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
   protected void onStart() {
     super.onStart();
     running = true;
-    loader.start(host, audio.videoSources(item));
+    VideoSources recent = audio.videoSources(item);
+    audio.enterVideo(picture);
+    loader.start(host, recent);
     main.post(tick);
   }
 
@@ -608,7 +622,7 @@ final class VideoDialog extends Dialog implements Icons, VideoLoader.Output, Vid
     main.removeCallbacksAndMessages(null);
     if (picker != null) picker.dismiss();
     loader.stop();
-    picture.clear();
+    audio.leaveVideo(picture);
     if (changedOrientation && !host.isFinishing())
       host.setRequestedOrientation(previousOrientation);
     super.onStop();

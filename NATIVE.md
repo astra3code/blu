@@ -1,6 +1,6 @@
 # Blu native previews
 
-Android 1.5 · Apple and Qt desktop 1.3
+Android 1.6 · Apple and Qt desktop 1.3
 
 These are separate applications in the Blu repository. They use system media players or Qt Multimedia, without a browser or a WebView. The website continues to build independently. The applications use the same genre art, link format and Invidious search and streaming contract as the web client.
 
@@ -28,11 +28,11 @@ If all options fail, Retry starts a new selection. The alternate action opens Do
 
 ## Android video
 
-Open **Now playing → Video**. Rotate the phone or tap the full screen icon. Tap the picture in landscape to show or hide the controls. Fit shows the complete frame. Fill crops the edges to fill the screen. The 10-second buttons, seek bar and play control follow the audio queue. Closing the picture preserves the current audio state.
+Open **Now playing → Video**. Rotate the phone or tap the full screen icon. Tap the picture in landscape to show or hide the controls. Fit shows the complete frame. Fill crops the edges to fill the screen. When you open video, Blu releases the audio decoder and holds the playback position. The Media3 video player starts sound after both tracks are selected and the first frame is rendered. The video clock drives phone media controls, the seek bar and the 10-second buttons. Close or **Back to audio** returns to the same point, preserving a pause.
 
-- **Auto** starts with the highest offered resolution up to 480p on a metered connection or 720p otherwise. If all available resolutions are higher, Blu tries the smallest first. Tap the quality button to select an offered resolution. The selection lasts for this video session. Auto can step down on failure. A specific selection keeps that resolution until you choose another one or tap **Try Auto**.
-- Blu can reuse the current track’s video links for three minutes after the audio lookup. The links are held in memory. Public video needs a connection even for saved audio. A local video file with audio plays from storage at its original resolution.
-- A missing first frame triggers another attempt after 5.5 seconds. Startup allows at most five decoder attempts and has a 16-second deadline. A buffering event lasting eight seconds after playback starts also triggers recovery. **Retry** requests fresh links. **Back to audio** closes the picture. A provider can omit video or return formats the device cannot play.
+- **Auto** prefers a compatible MP4 with sound in the 360p to 480p range on metered connections or up to 720p otherwise. When the source provides separate picture and audio tracks, Blu plays both in one synchronized player. The Auto badge displays the decoded height once a frame is rendered. The resolution menu shows candidates reported by the provider. Tap a specific resolution to keep that choice for this session or **Try Auto** to allow alternatives.
+- Blu can reuse a track’s video links for three minutes after the audio lookup. The links are held in memory. Public video needs a connection even for saved audio. A local video file with audio plays from storage at its original resolution.
+- Blu allows 5.5 seconds for initial progress and can renew that allowance once when the player selects both tracks. Startup allows up to five decoder attempts within 16 seconds. A stall lasting eight seconds after playback starts also triggers recovery. **Retry** requests fresh links. A provider can omit video, reject an expired address or return formats the device cannot play.
 
 ## Android player controls
 
@@ -53,7 +53,7 @@ A device has its own library, listening history and file storage. Browser storag
 
 ## Player and connections
 
-- **Video** follows the position of the current audio, including after a seek. Open it from Now playing or the desktop playback controls. A local video with an audio track can play offline. Opening a public video uses a separate network stream even if its audio is saved. The format depends on the provider and device. Closing the picture keeps the audio playing.
+- **Video** starts from the current playback position. Open it from Now playing or the desktop playback controls. A local video with an audio track can play offline. Opening a public video uses a separate network stream even if its audio is saved. The format depends on the provider and device. Closing video returns to audio playback.
 - **Lyrics** highlights the current line. Select a line to seek. Choose **Import LRC** for a UTF-8 timed text file up to 512 KiB. The file stays paired with that track on this device. Blu reads timestamps like `[01:23.45]`, multiple timestamps on one line, and the LRC offset. For connected Navidrome tracks, Blu can also request synchronized text from the server when you open Lyrics.
 - **Settings → Navidrome** connects to an HTTPS server with a username and password. Use the search selector to switch between that server and public search. Blu keeps the login token in memory for this session. Saved tracks can still play offline after disconnecting. To stream a private track again, reconnect to its original server and account.
 - **Settings → Sync with Blu web** looks for an existing Blu web library and previews how many public items would be added to Favorites and Listen later in each direction. Choose **Merge** to confirm. It can restore previously removed items. It skips imported and Navidrome tracks, download records, files, listening history and other playlists. Sync is manual. Each device needs its own review.

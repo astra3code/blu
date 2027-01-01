@@ -103,7 +103,9 @@ final class AudioSources {
       if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
       if (!candidates.isEmpty()) {
         attempts++;
-        return candidates.removeFirst();
+        String chosen = candidates.removeFirst();
+        if (video != null) video = video.withSoundtrack(chosen);
+        return chosen;
       }
       if (!direct) {
         provider = remaining.pollFirst();
@@ -117,7 +119,8 @@ final class AudioSources {
         if (!track.id.equals(response.optString("videoId", track.id))) continue;
         for (String link : formats(response, provider)) if (seen.add(link)) candidates.add(link);
         if (!candidates.isEmpty()) {
-          List<VideoSources.Clip> clips = VideoSources.parse(response, provider);
+          List<VideoSources.Clip> clips =
+              VideoSources.parse(response, provider, candidates.peekFirst());
           video = clips.isEmpty() ? null : new VideoSources(provider, api, clips);
         }
       } catch (java.net.SocketTimeoutException | java.net.UnknownHostException unreachable) {

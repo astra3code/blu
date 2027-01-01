@@ -31,8 +31,8 @@ final class VideoLoader {
   private final Map<String, Future<?>> pending = new LinkedHashMap<>();
   private final Set<String> tried = new HashSet<>();
   private final int target;
-  private int generation, preferred;
-  private boolean soughtAlternate;
+  private int generation, preferred, lastError = video_stream_failed;
+  private boolean soughtAlternate, trackProgress;
   private final List<VideoSources.Clip> alternate = new ArrayList<>();
   private boolean active, rendered, answered;
   private VideoSources.Clip current;
@@ -109,6 +109,7 @@ final class VideoLoader {
     active = true;
     preferred = height;
     tried.clear();
+    lastError = video_stream_failed;
     soughtAlternate = false;
     alternate.clear();
     ui.postDelayed(expire, 16000);
@@ -118,7 +119,7 @@ final class VideoLoader {
   private void next() {
     if (!active) return;
     if (tried.size() >= 5) {
-      fail(video_stream_failed);
+      fail(lastError);
       return;
     }
     // Two bad links from the same response may share an expired signature or a broken host.
@@ -136,6 +137,7 @@ final class VideoLoader {
       if (!tried.add(clip.url)) continue;
       cancelReads();
       current = clip;
+      trackProgress = false;
       output.message(tried.size() == 1 ? video_loading : video_fallback);
       ui.postDelayed(decoderTimeout, 5500);
       output.open(clip);
@@ -146,9 +148,7 @@ final class VideoLoader {
       fail(
           track.local()
               ? video_missing
-              : !tried.isEmpty()
-                  ? video_stream_failed
-                  : answered ? video_missing : video_server_failed);
+              : !tried.isEmpty() ? lastError : answered ? video_missing : video_server_failed);
       return;
     }
     output.message(tried.isEmpty() ? video_finding : video_fallback);
@@ -204,6 +204,15 @@ final class VideoLoader {
     pending.clear();
   }
 
+  void tracksReady() {
+    if (!active || rendered || current == null || trackProgress) return;
+    trackProgress = true;
+    // A deep seek may need another range request. Allow time once after real track
+    // selection, without extending the whole-session deadline.
+    ui.removeCallbacks(decoderTimeout);
+    ui.postDelayed(decoderTimeout, 5500);
+  }
+
   void frame() {
     if (!active || current == null) return;
     rendered = true;
@@ -218,7 +227,12 @@ final class VideoLoader {
   }
 
   void reject() {
+    reject(video_timed_out);
+  }
+
+  void reject(int reason) {
     if (!active || current == null) return;
+    lastError = reason;
     ui.removeCallbacks(decoderTimeout);
     if (rendered) ui.postDelayed(expire, 16000);
     rendered = false;

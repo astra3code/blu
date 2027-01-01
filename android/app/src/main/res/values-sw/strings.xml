@@ -167,5 +167,8 @@
     <string name="video_rewind">Rudi sekunde 10</string>
     <string name="video_forward">Songa sekunde 10</string>
     <string name="video_try_auto">Jaribu otomatiki</string>
-    <string name="video_audio_error">Sauti imesimama. Gusa cheza ili kujaribu tena.</string>
+    <string name="video_link_failed">Kiungo cha video kimekataliwa. Jaribu tena kupata kipya.</string>
+    <string name="video_decode_failed">Hakuna video inayoweza kuchezwa kwenye kifaa hiki.</string>
+    <string name="video_no_sound">Video hii haina sauti inayoweza kuchezwa.</string>
+    <string name="video_preparing_picture">Inaandaa picha na sauti…</string>
 </resources>

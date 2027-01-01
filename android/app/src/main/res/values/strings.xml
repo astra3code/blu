@@ -167,5 +167,8 @@
     <string name="video_rewind">Back 10 seconds</string>
     <string name="video_forward">Forward 10 seconds</string>
     <string name="video_try_auto">Try Auto</string>
-    <string name="video_audio_error">Audio stopped. Tap play to retry.</string>
+    <string name="video_link_failed">This video link was rejected. Retry to refresh it.</string>
+    <string name="video_decode_failed">No compatible video track was found.</string>
+    <string name="video_no_sound">This video has no playable sound.</string>
+    <string name="video_preparing_picture">Preparing picture and sound…</string>
 </resources>

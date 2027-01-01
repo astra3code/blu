@@ -1,238 +1,231 @@
 package site.astrapanel.blu;
 
 import android.content.Context;
-import android.graphics.*;
-import android.media.MediaPlayer;
-import android.os.SystemClock;
-import android.view.*;
-import java.io.*;
+import android.graphics.Matrix;
+import android.net.Uri;
+import android.view.TextureView;
+import androidx.media3.common.*;
+import androidx.media3.datasource.*;
+import androidx.media3.exoplayer.*;
+import androidx.media3.exoplayer.source.*;
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy;
+import java.io.File;
 
-/** Muted picture only. Playback continues to own audio, focus, the clock and the queue. */
-final class VideoSurface extends TextureView implements TextureView.SurfaceTextureListener {
+/** One player owns the video clock, audio output and the surface, including split renditions. */
+@androidx.media3.common.util.UnstableApi
+final class VideoSurface extends TextureView implements Playback.Video {
   interface Listener {
-    void frame();
+    default void tracksReady() {}
+
+    void frame(int height);
 
     void buffering(boolean waiting);
 
-    void rejected();
+    void rejected(int reason);
+
+    void ended();
+
+    void restart();
   }
 
-  private final Playback audio;
   private final Listener listener;
-  private Surface surface;
-  private MediaPlayer decoder;
-  private VideoSources.Clip source;
-  private boolean prepared, playing, stalled, visible, fill, seeking;
-  private long lastSeek, lastFrame;
-  private int width, height;
+  private final Playback session;
+  private ExoPlayer decoder;
+  private final java.util.function.Supplier<ExoPlayer> factory;
+  private boolean started, ready, rendered, wantsPlay, fill;
+  private int at;
+  private float ratio;
 
-  VideoSurface(Context c, Playback audio, Listener listener) {
+  VideoSurface(
+      Context c,
+      Playback session,
+      Listener listener,
+      java.util.function.Supplier<ExoPlayer> factory) {
     super(c);
-    this.audio = audio;
+    this.factory = factory;
+    this.session = session;
     this.listener = listener;
     setOpaque(false);
-    setSurfaceTextureListener(this);
   }
 
-  void fit(boolean crop) {
-    fill = crop;
-    if (width == 0 || height == 0 || getWidth() == 0 || getHeight() == 0) return;
-    float ratio = (float) width / height * getHeight() / getWidth();
-    Matrix m = new Matrix();
-    if ((ratio > 1) == fill) m.setScale(ratio, 1, getWidth() / 2f, getHeight() / 2f);
-    else m.setScale(1, 1 / ratio, getWidth() / 2f, getHeight() / 2f);
-    setTransform(m);
+  static MediaSource source(Context context, VideoSources.Clip clip) {
+    DefaultHttpDataSource.Factory http =
+        new DefaultHttpDataSource.Factory()
+            .setUserAgent("Blu/1.6 (Android)")
+            .setConnectTimeoutMs(4000)
+            .setReadTimeoutMs(6500)
+            .setAllowCrossProtocolRedirects(false);
+    ProgressiveMediaSource.Factory factory =
+        new ProgressiveMediaSource.Factory(new DefaultDataSource.Factory(context, http))
+            .setLoadErrorHandlingPolicy(new DefaultLoadErrorHandlingPolicy(0));
+    Uri uri = clip.url.startsWith("/") ? Uri.fromFile(new File(clip.url)) : Uri.parse(clip.url);
+    MediaSource picture = factory.createMediaSource(MediaItem.fromUri(uri));
+    if (clip.soundtrack == null) return picture;
+    MediaSource sound = factory.createMediaSource(MediaItem.fromUri(clip.soundtrack));
+    return new MergingMediaSource(true, true, picture, sound);
   }
 
-  @Override
-  public void onSurfaceTextureAvailable(SurfaceTexture texture, int w, int h) {
-    surface = new Surface(texture);
-    if (decoder != null) {
-      try {
-        decoder.setSurface(surface);
-        fit(fill);
-      } catch (IllegalStateException e) {
-        reject(decoder);
-      }
-    } else if (source != null) prepare();
-  }
-
-  @Override
-  public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
-    if (decoder != null) {
-      try {
-        decoder.setSurface(null);
-      } catch (IllegalStateException ignored) {
-      }
-    }
-    if (surface != null) surface.release();
-    surface = null;
-    return true;
-  }
-
-  @Override
-  public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {
-    fit(fill);
-  }
-
-  @Override
-  public void onSurfaceTextureUpdated(SurfaceTexture texture) {
-    markFrame();
-  }
-
-  private void markFrame() {
-    lastFrame = SystemClock.elapsedRealtime();
-    if (prepared && !visible && decoder != null && width > 0 && height > 0) {
-      visible = true;
-      listener.frame();
-      if (stalled) listener.buffering(true);
-    }
+  static ExoPlayer create(Context context) {
+    return new ExoPlayer.Builder(
+            context, new DefaultRenderersFactory(context).setEnableDecoderFallback(true))
+        .setUsePlatformDiagnostics(false)
+        .setLoadControl(
+            new DefaultLoadControl.Builder().setBufferDurationsMs(5000, 22000, 550, 1500).build())
+        .build();
   }
 
   void open(VideoSources.Clip clip) {
     clear();
-    source = clip;
-    if (surface != null) prepare();
-  }
-
-  private void prepare() {
+    if (!session.owns(this)) return;
     try {
-      MediaPlayer next = new MediaPlayer();
+      Context context = getContext().getApplicationContext();
+      ExoPlayer next = factory.get();
       decoder = next;
-      next.setSurface(surface);
-      next.setVolume(0f, 0f);
-      next.setOnErrorListener(
-          (p, what, extra) -> {
-            reject(p);
-            return true;
-          });
-      next.setOnVideoSizeChangedListener(
-          (p, w, h) -> {
-            if (p != decoder || w == 0 || h == 0) return;
-            width = w;
-            height = h;
-            fit(fill);
-          });
-      next.setOnInfoListener(
-          (p, what, extra) -> {
-            if (p != decoder) return true;
-            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) markFrame();
-            if (what == MediaPlayer.MEDIA_INFO_BUFFERING_START
-                || what == MediaPlayer.MEDIA_INFO_BUFFERING_END) {
-              boolean waiting = what == MediaPlayer.MEDIA_INFO_BUFFERING_START;
-              if (stalled != waiting) {
-                stalled = waiting;
-                lastFrame = SystemClock.elapsedRealtime();
-                listener.buffering(stalled);
-              }
-            }
-            return true;
-          });
-      next.setOnSeekCompleteListener(
-          p -> {
-            if (p == decoder) seeking = false;
-          });
-      next.setOnCompletionListener(
-          p -> {
-            if (p != decoder) return;
-            playing = false;
-            if (audio.duration - audio.position() > 1800 && audio.isPlaying()) reject(p);
-          });
-      next.setOnPreparedListener(
-          p -> {
-            if (p != decoder) return;
-            try {
-              p.setVolume(0f, 0f);
-              width = p.getVideoWidth();
-              height = p.getVideoHeight();
-              if (width == 0 || height == 0) {
-                boolean picture = false;
-                for (MediaPlayer.TrackInfo info : p.getTrackInfo())
-                  if (info.getTrackType() == MediaPlayer.TrackInfo.MEDIA_TRACK_TYPE_VIDEO)
-                    picture = true;
-                if (!picture) {
-                  reject(p);
-                  return;
-                }
-              }
-              prepared = true;
+      // The service handles audio focus, system controls and unplug events in both modes.
+      next.setAudioAttributes(AudioAttributes.DEFAULT, false);
+      next.setVideoTextureView(this);
+      next.addListener(
+          new Player.Listener() {
+            @Override
+            public void onVideoSizeChanged(VideoSize size) {
+              if (next != decoder || size.height <= 0) return;
+              ratio = size.width * size.pixelWidthHeightRatio / size.height;
               fit(fill);
-              int at = audio.position();
-              if (at > 0 || !audio.isPlaying()) seek(at);
-              sync();
-            } catch (RuntimeException e) {
-              reject(p);
+            }
+
+            @Override
+            public void onTracksChanged(Tracks tracks) {
+              if (next == decoder
+                  && !started
+                  && tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)
+                  && tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) listener.tracksReady();
+            }
+
+            @Override
+            public void onRenderedFirstFrame() {
+              if (next != decoder) return;
+              rendered = true;
+              startIfReady(next);
+            }
+
+            @Override
+            public void onPlaybackStateChanged(int state) {
+              if (next != decoder) return;
+              ready = state == Player.STATE_READY;
+              if (state == Player.STATE_ENDED) {
+                if (!started) reject(next, R.string.video_stream_failed);
+                else listener.ended();
+              } else if (ready) {
+                if (started) listener.buffering(false);
+                else startIfReady(next);
+              } else if (state == Player.STATE_BUFFERING && started) listener.buffering(true);
+            }
+
+            @Override
+            public void onPlayerError(PlaybackException error) {
+              if (next != decoder) return;
+              int reason = R.string.video_stream_failed;
+              if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                  || error.errorCode == PlaybackException.ERROR_CODE_IO_INVALID_HTTP_CONTENT_TYPE)
+                reason = R.string.video_link_failed;
+              else if (error.errorCode >= 4000 && error.errorCode < 5000)
+                reason = R.string.video_decode_failed;
+              else if (error.errorCode
+                  == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT)
+                reason = R.string.video_timed_out;
+              reject(next, reason);
             }
           });
-      if (source.url.startsWith("/")) {
-        try (FileInputStream in = new FileInputStream(source.url)) {
-          next.setDataSource(in.getFD());
-        }
-      } else next.setDataSource(source.url);
-      next.prepareAsync();
-    } catch (IOException | RuntimeException invalid) {
-      reject(decoder);
+      next.setMediaSource(source(context, clip), at);
+      // Prepare paused. Audio cannot start behind the poster, even on a slow decoder.
+      next.prepare();
+    } catch (RuntimeException badSource) {
+      reject(decoder, R.string.video_stream_failed);
     }
   }
 
-  private void reject(MediaPlayer broken) {
+  private void startIfReady(ExoPlayer next) {
+    if (started || !ready || next != decoder) return;
+    Tracks tracks = next.getCurrentTracks();
+    if (!tracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+      reject(next, R.string.video_decode_failed);
+      return;
+    }
+    if (!tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) {
+      reject(next, R.string.video_no_sound);
+      return;
+    }
+    if (!rendered) return;
+    started = true;
+    listener.frame(next.getVideoSize().height);
+    if (next == decoder) next.setPlayWhenReady(wantsPlay);
+  }
+
+  private void reject(ExoPlayer broken, int reason) {
     if (broken != decoder) return;
-    prepared = false;
+    // Let Media3 finish delivering the event before replacing the source.
     post(
         () -> {
-          if (broken != decoder || source == null) return;
+          if (broken != decoder || !session.owns(this)) return;
           clear();
-          listener.rejected();
+          listener.rejected(reason);
         });
   }
 
-  void seek(int at) {
-    if (!prepared) return;
-    try {
-      lastSeek = SystemClock.elapsedRealtime();
-      seeking = true;
-      decoder.seekTo(at, MediaPlayer.SEEK_CLOSEST);
-    } catch (IllegalStateException e) {
-      reject(decoder);
-    }
+  @Override
+  public void retry() {
+    listener.restart();
   }
 
-  void sync() {
-    if (!prepared) return;
-    try {
-      boolean requested = audio.isPlaying();
-      if (requested != playing) {
-        if (requested) decoder.start();
-        else decoder.pause();
-        playing = requested;
-        lastFrame = SystemClock.elapsedRealtime();
-      }
-      // A decoder can stop producing frames without reporting a buffering event.
-      // Pauses and an explicitly reported stall use their own state transitions.
-      long now = SystemClock.elapsedRealtime();
-      if (playing && visible && !stalled && now - lastFrame > 8000) {
-        reject(decoder);
-        return;
-      }
-      long since = now - lastSeek;
-      if (visible
-          && !stalled
-          && (!seeking || since > 6000)
-          && since > 2500
-          && Math.abs(audio.position() - decoder.getCurrentPosition()) > 850)
-        seek(audio.position());
-    } catch (IllegalStateException e) {
-      reject(decoder);
-    }
+  @Override
+  public void setPlaying(boolean play) {
+    wantsPlay = play;
+    if (started && decoder != null) decoder.setPlayWhenReady(play);
   }
 
-  void clear() {
-    source = null;
-    prepared = playing = visible = stalled = seeking = false;
-    width = height = 0;
-    lastSeek = 0;
-    MediaPlayer old = decoder;
+  @Override
+  public int position() {
+    if (started && decoder != null)
+      at = (int) Math.min(Integer.MAX_VALUE, Math.max(0, decoder.getCurrentPosition()));
+    return at;
+  }
+
+  int duration() {
+    long ms = decoder == null ? 0 : decoder.getDuration();
+    return ms > 0 && ms <= Integer.MAX_VALUE ? (int) ms : 0;
+  }
+
+  @Override
+  public void seek(int ms) {
+    at = ms;
+    if (decoder != null) decoder.seekTo(ms);
+  }
+
+  @Override
+  public void clear() {
+    position();
+    ExoPlayer old = decoder;
     decoder = null;
-    if (old != null) old.release();
+    ready = started = rendered = false;
+    if (old != null) {
+      old.clearVideoTextureView(this);
+      old.release();
+    }
+  }
+
+  @Override
+  protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+    super.onSizeChanged(w, h, oldW, oldH);
+    fit(fill);
+  }
+
+  void fit(boolean crop) {
+    fill = crop;
+    if (ratio <= 0 || getWidth() == 0 || getHeight() == 0) return;
+    float scale = ratio * getHeight() / getWidth();
+    Matrix m = new Matrix();
+    if ((scale > 1) == fill) m.setScale(scale, 1, getWidth() / 2f, getHeight() / 2f);
+    else m.setScale(1, 1 / scale, getWidth() / 2f, getHeight() / 2f);
+    setTransform(m);
   }
 }

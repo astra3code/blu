@@ -5,6 +5,9 @@ import static org.junit.Assert.*;
 import android.net.Uri;
 import android.os.Looper;
 import android.view.View;
+import androidx.media3.common.*;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.MergingMediaSource;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
@@ -623,9 +626,9 @@ public class NativeFeaturesTest {
     try {
       loader.begin(Collections.singletonList(PROVIDER), audio.video);
       assertEquals(Arrays.asList(1080, 720, 360), loader.heights());
-      assertEquals(Collections.singletonList(PROVIDER + "/hd"), out.opened);
+      assertEquals(Collections.singletonList(PROVIDER + "/small"), out.opened);
       loader.reject();
-      assertEquals(PROVIDER + "/small", out.opened.get(1));
+      assertEquals(PROVIDER + "/hd", out.opened.get(1));
       loader.select(1080);
       assertEquals(PROVIDER + "/big", out.opened.get(2));
       loader.frame();
@@ -699,21 +702,21 @@ public class NativeFeaturesTest {
       loader.begin(Collections.singletonList(PROVIDER), null);
       pump(() -> !out.opened.isEmpty());
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(5600, TimeUnit.MILLISECONDS);
-      assertEquals(Arrays.asList(PROVIDER + "/hd", PROVIDER + "/small"), out.opened);
+      assertEquals(Arrays.asList(PROVIDER + "/small", PROVIDER + "/hd"), out.opened);
       loader.frame();
       loader.buffering(true);
       loader.buffering(false);
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(9, TimeUnit.SECONDS);
       assertEquals(2, out.opened.size());
       loader.select(1080);
-      loader.reject();
+      loader.reject(R.string.video_stream_failed);
       pump(() -> out.error != 0);
       assertEquals(R.string.video_stream_failed, out.error);
       assertEquals(3, out.opened.size());
       assertEquals(2, urls.size());
       for (String url : urls) assertTrue(url.startsWith(PROVIDER + "/api/v1/videos/fixture7777"));
       loader.select(0);
-      assertEquals(PROVIDER + "/hd", out.opened.get(3));
+      assertEquals(PROVIDER + "/small", out.opened.get(3));
       loader.stop();
       Shadows.shadowOf(Looper.getMainLooper()).idleFor(40, TimeUnit.SECONDS);
       assertEquals(4, out.opened.size());
@@ -761,7 +764,7 @@ public class NativeFeaturesTest {
   }
 
   @Test
-  public void videoDialogRotateResizeChooseAndRestorePreservesAudio() throws Exception {
+  public void videoDialogRotationQualityAndHandbackKeepOneClock() throws Exception {
     Track item = new Track("fixture9999", "Test landscape", "Artist");
     Playback audio = playbackFixture(item);
     audio.metadata = url -> MOVIE;
@@ -775,7 +778,19 @@ public class NativeFeaturesTest {
       pump(audio::isPlaying);
       android.app.Activity host = c.get();
       int initial = host.getRequestedOrientation();
-      VideoDialog movie = new VideoDialog(host, audio, io);
+      List<TestDecoder> decoders = new ArrayList<>();
+      VideoDialog movie =
+          new VideoDialog(
+              host,
+              audio,
+              io,
+              () -> {
+                TestDecoder decoder = new TestDecoder();
+                decoders.add(decoder);
+                return decoder.build();
+              });
+      audio.seek(23000);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
       movie.show();
       Shadows.shadowOf(Looper.getMainLooper()).idle();
       View decor = movie.getWindow().getDecorView();
@@ -783,6 +798,23 @@ public class NativeFeaturesTest {
       View root = content.getChildAt(0);
       assertNotNull(LibraryScreenTest.find(decor, "Loading video…"));
       assertNull(LibraryScreenTest.find(decor, host.getString(R.string.preparing)));
+      assertNull(org.robolectric.util.ReflectionHelpers.getField(audio, "media"));
+      assertFalse(audio.isPlaying());
+      TestDecoder first = decoders.get(0);
+      assertFalse(first.playing);
+      assertFalse(first.merged);
+      assertEquals(23000, first.at, 250);
+      assertNotNull(byDescription(root, "Video quality, Auto"));
+      assertNull(byDescription(root, "Video quality, Auto · "));
+      movie.tracksReady();
+      assertNotNull(LibraryScreenTest.find(root, "Preparing picture and sound…"));
+      first.listener.onPlaybackStateChanged(Player.STATE_READY);
+      assertFalse(first.playing);
+      first.listener.onRenderedFirstFrame();
+      assertNotNull(byDescription(root, "Video quality, Auto · 720p"));
+      assertTrue(first.playing);
+      assertTrue(audio.isPlaying());
+      first.at = 34500;
       View display = byDescription(root, "Full screen");
       display.performClick();
       assertEquals(
@@ -802,92 +834,39 @@ public class NativeFeaturesTest {
       assertEquals("1080p", menu.getListView().getItemAtPosition(1));
       org.robolectric.Shadows.shadowOf(menu).clickOnItem(1);
       assertNotNull(byDescription(root, "Video quality, 1080p"));
-      assertTrue(audio.isPlaying());
+      assertTrue(first.closed);
+      assertEquals(2, decoders.size());
+      TestDecoder selected = decoders.get(1);
+      assertTrue(selected.merged);
+      assertEquals(34500, selected.at);
+      assertFalse(selected.playing);
+      first.listener.onPlaybackStateChanged(Player.STATE_ENDED);
+      assertTrue(movie.isShowing());
+      selected.listener.onRenderedFirstFrame();
+      selected.listener.onPlaybackStateChanged(Player.STATE_READY);
+      assertTrue(selected.playing);
+      audio.pause();
+      assertFalse(selected.playing);
+      audio.seek(45000);
+      assertEquals(45000, selected.at);
+      audio.play();
+      assertTrue(selected.playing);
+      assertNull(org.robolectric.util.ReflectionHelpers.getField(audio, "media"));
       movie.onBackPressed();
       assertEquals(
           android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT,
           host.getRequestedOrientation());
       movie.dismiss();
       assertEquals(initial, host.getRequestedOrientation());
-      assertTrue(audio.isPlaying());
+      assertTrue(selected.closed);
+      pump(audio::isPlaying);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+      assertEquals(45000, audio.position(), 300);
       assertSame(item, audio.track);
     } finally {
       audio.stop();
       audio.onDestroy();
       io.shutdownNow();
-    }
-  }
-
-  @Test
-  public void videoSurfaceUsesAMutedDecoderAndDropsOldCallbacks() throws Exception {
-    Track item = new Track("testvideo01", "Test", "Artist");
-    Playback audio = playbackFixture(item);
-    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
-        org.robolectric.shadows.util.DataSource.toDataSource(PROVIDER + "/first"),
-        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(60000, 0));
-    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
-        org.robolectric.shadows.util.DataSource.toDataSource(PROVIDER + "/hd"),
-        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(60000, 0));
-    try (org.robolectric.android.controller.ActivityController<android.app.Activity> c =
-        Robolectric.buildActivity(android.app.Activity.class).setup()) {
-      audio.start(Collections.singletonList(item), 0);
-      pump(audio::isPlaying);
-      List<org.robolectric.shadows.ShadowMediaPlayer> players = new ArrayList<>();
-      org.robolectric.shadows.ShadowMediaPlayer.setCreateListener(
-          (p, shadow) -> {
-            org.robolectric.util.ReflectionHelpers.setField(shadow, "videoHeight", 720);
-            org.robolectric.util.ReflectionHelpers.setField(shadow, "videoWidth", 1280);
-            players.add(shadow);
-          });
-      List<String> events = new ArrayList<>();
-      VideoSurface surface =
-          new VideoSurface(
-              c.get(),
-              audio,
-              new VideoSurface.Listener() {
-                public void frame() {
-                  events.add("frame");
-                }
-
-                public void buffering(boolean waiting) {
-                  events.add(waiting ? "buffer" : "resume");
-                }
-
-                public void rejected() {
-                  events.add("reject");
-                }
-              });
-      c.get().setContentView(surface);
-      android.graphics.SurfaceTexture texture = new android.graphics.SurfaceTexture(false);
-      try {
-        surface.onSurfaceTextureAvailable(texture, 640, 360);
-        VideoSources.Clip clip = new VideoSources.Clip(PROVIDER + "/hd", 720, 0);
-        surface.open(clip);
-        pump(() -> players.size() == 1);
-        Shadows.shadowOf(Looper.getMainLooper()).idleFor(200, TimeUnit.MILLISECONDS);
-        surface.onSurfaceTextureUpdated(texture);
-        assertEquals(Collections.singletonList("frame"), events);
-        assertEquals(0f, players.get(0).getLeftVolume(), 0);
-        assertEquals(0f, players.get(0).getRightVolume(), 0);
-        players.get(0).invokeInfoListener(android.media.MediaPlayer.MEDIA_INFO_BUFFERING_START, 0);
-        players.get(0).invokeInfoListener(android.media.MediaPlayer.MEDIA_INFO_BUFFERING_END, 0);
-        players.get(0).invokeErrorListener(1, -1004);
-        surface.open(clip);
-        Shadows.shadowOf(Looper.getMainLooper()).idle();
-        assertEquals(Arrays.asList("frame", "buffer", "resume"), events);
-        assertEquals(2, players.size());
-        surface.seek(12000);
-        players.get(1).invokeErrorListener(1, -1004);
-        pump(() -> events.contains("reject"));
-        assertTrue(audio.isPlaying());
-      } finally {
-        surface.clear();
-        surface.onSurfaceTextureDestroyed(texture);
-        texture.release();
-      }
-    } finally {
-      audio.stop();
-      audio.onDestroy();
     }
   }
 
@@ -953,7 +932,7 @@ public class NativeFeaturesTest {
       assertEquals(R.string.video_server_failed, out.error);
       loader.start(player, null);
       pump(() -> !out.opened.isEmpty());
-      assertEquals(PROVIDER + "/hd", out.opened.get(0));
+      assertEquals(PROVIDER + "/small", out.opened.get(0));
       assertSame(item, player.track);
       assertEquals(3, calls.get());
     } finally {
@@ -961,6 +940,196 @@ public class NativeFeaturesTest {
       io.shutdownNow();
       player.stop();
       player.onDestroy();
+    }
+  }
+
+  // Only simulate decoder events, leaving the real Media3 source and handoff logic in use.
+  private static final class TestDecoder implements java.lang.reflect.InvocationHandler {
+    boolean playing, closed, merged, audio = true;
+    long at;
+    Player.Listener listener;
+
+    ExoPlayer build() {
+      return (ExoPlayer)
+          java.lang.reflect.Proxy.newProxyInstance(
+              ExoPlayer.class.getClassLoader(), new Class<?>[] {ExoPlayer.class}, this);
+    }
+
+    private Tracks.Group group(String mime) {
+      TrackGroup group = new TrackGroup(new Format.Builder().setSampleMimeType(mime).build());
+      return new Tracks.Group(group, false, new int[] {C.FORMAT_HANDLED}, new boolean[] {true});
+    }
+
+    public Object invoke(Object proxy, java.lang.reflect.Method method, Object[] args) {
+      switch (method.getName()) {
+        case "addListener":
+          listener = (Player.Listener) args[0];
+          break;
+        case "setMediaSource":
+          merged = args[0] instanceof MergingMediaSource;
+          at = (long) args[1];
+          break;
+        case "getCurrentPosition":
+          return at;
+        case "seekTo":
+          at = (long) args[0];
+          break;
+        case "getDuration":
+          return 60000L;
+        case "getVideoSize":
+          return new VideoSize(1280, 720);
+        case "getCurrentTracks":
+          List<Tracks.Group> groups = new ArrayList<>();
+          groups.add(group("video/avc"));
+          if (audio) groups.add(group("audio/mp4a-latm"));
+          return new Tracks(groups);
+        case "setPlayWhenReady":
+          playing = (boolean) args[0];
+          break;
+        case "release":
+          closed = true;
+          playing = false;
+          break;
+        case "prepare":
+        case "clearVideoTextureView":
+        case "setVideoTextureView":
+        case "setAudioAttributes":
+          break;
+        default:
+          throw new AssertionError(method.getName());
+      }
+      return null;
+    }
+  }
+
+  @Test
+  public void videoDoesNotListSilentAdaptiveStreamsAndUsesTheWorkingAudio() throws Exception {
+    Track t = new Track("testvideo04", "Test", "Artist");
+    JSONObject response = new JSONObject(MOVIE);
+    JSONArray adaptive = response.getJSONArray("adaptiveFormats");
+    adaptive.remove(0);
+    assertEquals(1, VideoSources.parse(response, PROVIDER).size());
+    adaptive.put(new JSONObject().put("type", "audio/mp4").put("url", "/first"));
+    adaptive.put(new JSONObject().put("type", "audio/webm").put("url", "/second"));
+    AudioSources sources = new AudioSources(t, url -> response.toString(), true, PROVIDER);
+    sources.next();
+    assertEquals(PROVIDER + "/second", sources.next());
+    for (VideoSources.Clip clip : sources.video.clips) {
+      if (clip.height == 360) assertNull(clip.soundtrack);
+      else assertEquals(PROVIDER + "/second", clip.soundtrack);
+    }
+  }
+
+  @Test
+  public void silentDecoderFailsOverAndPausedVideoRemainsPausedOnReturn() throws Exception {
+    Track item = new Track("testvideo05", "Test", "Artist");
+    Playback audio = playbackFixture(item);
+    audio.metadata = url -> MOVIE;
+    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+        org.robolectric.shadows.util.DataSource.toDataSource(PROVIDER + "/first"),
+        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(60000, 0));
+    ExecutorService io = Executors.newSingleThreadExecutor();
+    try (org.robolectric.android.controller.ActivityController<android.app.Activity> c =
+        Robolectric.buildActivity(android.app.Activity.class).setup()) {
+      audio.start(Collections.singletonList(item), 0);
+      pump(audio::isPlaying);
+      List<TestDecoder> decoders = new ArrayList<>();
+      VideoDialog movie =
+          new VideoDialog(
+              c.get(),
+              audio,
+              io,
+              () -> {
+                TestDecoder decoder = new TestDecoder();
+                decoders.add(decoder);
+                return decoder.build();
+              });
+      movie.show();
+      TestDecoder silent = decoders.get(0);
+      silent.audio = false;
+      silent.listener.onRenderedFirstFrame();
+      silent.listener.onPlaybackStateChanged(Player.STATE_READY);
+      pump(() -> decoders.size() == 2);
+      assertTrue(silent.closed);
+      assertFalse(silent.playing);
+      TestDecoder alternative = decoders.get(1);
+      alternative.listener.onPlaybackStateChanged(Player.STATE_READY);
+      alternative.listener.onRenderedFirstFrame();
+      assertTrue(alternative.playing);
+      alternative.at = 17000;
+      audio.pause();
+      movie.dismiss();
+      assertFalse(audio.active());
+      assertTrue(alternative.closed);
+      assertEquals(17000, audio.position());
+      audio.play();
+      pump(audio::isPlaying);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(100, TimeUnit.MILLISECONDS);
+      assertEquals(17000, audio.position(), 300);
+    } finally {
+      audio.stop();
+      audio.onDestroy();
+      io.shutdownNow();
+    }
+  }
+
+  @Test
+  public void videoProgressGivesDeepSeekTimeOnlyOnce() throws Exception {
+    Track item = new Track("testvideo06", "Test", "Artist");
+    AudioSources sources = new AudioSources(item, url -> MOVIE, true, PROVIDER);
+    sources.next();
+    ExecutorService io = Executors.newSingleThreadExecutor();
+    Output out = new Output();
+    VideoLoader loader = new VideoLoader(item, 720, io, url -> "{}", out);
+    try {
+      loader.begin(Collections.singletonList(PROVIDER), sources.video);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(4, TimeUnit.SECONDS);
+      loader.tracksReady();
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(4, TimeUnit.SECONDS);
+      assertEquals(1, out.opened.size());
+      loader.tracksReady();
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(2, TimeUnit.SECONDS);
+      assertEquals(2, out.opened.size());
+    } finally {
+      loader.stop();
+      io.shutdownNow();
+    }
+  }
+
+  @Test
+  public void skipDuringVideoLoadCannotBringBackThePreviousTrack() throws Exception {
+    Track item = new Track("testvideo07", "Test", "Artist");
+    Track next = new Track("testvideo08", "Next", "Artist");
+    Playback audio = playbackFixture(item, next);
+    audio.metadata = url -> MOVIE;
+    org.robolectric.shadows.ShadowMediaPlayer.addMediaInfo(
+        org.robolectric.shadows.util.DataSource.toDataSource(PROVIDER + "/first"),
+        new org.robolectric.shadows.ShadowMediaPlayer.MediaInfo(60000, 0));
+    ExecutorService io = Executors.newSingleThreadExecutor();
+    try (org.robolectric.android.controller.ActivityController<android.app.Activity> c =
+        Robolectric.buildActivity(android.app.Activity.class).setup()) {
+      audio.start(Arrays.asList(item, next), 0);
+      pump(audio::isPlaying);
+      TestDecoder decoder = new TestDecoder();
+      VideoDialog movie = new VideoDialog(c.get(), audio, io, decoder::build);
+      movie.show();
+      int at = audio.position();
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(2500, TimeUnit.MILLISECONDS);
+      assertEquals(at, audio.position());
+      assertFalse(decoder.playing);
+      audio.skip(1);
+      assertTrue(decoder.closed);
+      decoder.listener.onPlaybackStateChanged(Player.STATE_READY);
+      decoder.listener.onRenderedFirstFrame();
+      assertFalse(decoder.playing);
+      pump(audio::isPlaying);
+      Shadows.shadowOf(Looper.getMainLooper()).idleFor(300, TimeUnit.MILLISECONDS);
+      assertFalse(movie.isShowing());
+      assertSame(next, audio.track);
+    } finally {
+      audio.stop();
+      audio.onDestroy();
+      io.shutdownNow();
     }
   }
 }

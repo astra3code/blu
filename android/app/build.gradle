@@ -7,8 +7,8 @@ android {
         applicationId 'site.astrapanel.blu'
         minSdk 26
         targetSdk 36
-        versionCode 6
-        versionName '1.5-preview'
+        versionCode 7
+        versionName '1.6-preview'
     }
     buildTypes {
         debug { applicationIdSuffix '.preview' }
@@ -28,6 +28,7 @@ preBuild.dependsOn bluArt
 
 android.testOptions.unitTests.includeAndroidResources = true
 dependencies {
+    implementation 'androidx.media3:media3-exoplayer:1.9.3'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.14.1'
 }

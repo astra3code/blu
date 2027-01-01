@@ -15,10 +15,17 @@ final class VideoSources {
 
   static final class Clip {
     final String url;
+    // Null for a self-contained stream, otherwise the audio rendition from this same response.
+    final String soundtrack;
     final int height, priority;
 
     Clip(String url, int height, int priority) {
+      this(url, height, priority, null);
+    }
+
+    Clip(String url, int height, int priority, String soundtrack) {
       this.url = url;
+      this.soundtrack = soundtrack;
       this.height = height;
       this.priority = priority;
     }
@@ -26,12 +33,29 @@ final class VideoSources {
 
   final List<Clip> clips;
   final String server, request;
-  private final long received = SystemClock.elapsedRealtime();
+  private final long received;
 
   VideoSources(String server, String request, List<Clip> clips) {
+    this(server, request, clips, SystemClock.elapsedRealtime());
+  }
+
+  private VideoSources(String server, String request, List<Clip> clips, long received) {
+    this.received = received;
     this.server = server;
     this.request = request;
     this.clips = Collections.unmodifiableList(new ArrayList<>(clips));
+  }
+
+  VideoSources withSoundtrack(String audio) {
+    // Update split renditions when audio recovered on a different format.
+    List<Clip> updated = null;
+    for (int i = 0; i < clips.size(); i++) {
+      Clip clip = clips.get(i);
+      if (clip.soundtrack == null || audio.equals(clip.soundtrack)) continue;
+      if (updated == null) updated = new ArrayList<>(clips);
+      updated.set(i, new Clip(clip.url, clip.height, clip.priority, audio));
+    }
+    return updated == null ? this : new VideoSources(server, request, updated, received);
   }
 
   boolean usable(List<String> origins) {
@@ -51,9 +75,14 @@ final class VideoSources {
   }
 
   static List<Clip> parse(JSONObject data, String server) {
+    List<String> audio = AudioSources.formats(data, server);
+    return parse(data, server, audio.isEmpty() ? null : audio.get(0));
+  }
+
+  static List<Clip> parse(JSONObject data, String server, String audio) {
     List<Clip> result = new ArrayList<>();
     Set<String> urls = new HashSet<>();
-    for (String key : new String[] {"adaptiveFormats", "formatStreams"}) {
+    for (String key : new String[] {"formatStreams", "adaptiveFormats"}) {
       JSONArray formats = data.optJSONArray(key);
       if (formats == null) continue;
       for (int i = 0; i < formats.length(); i++) {
@@ -76,6 +105,12 @@ final class VideoSources {
         } catch (IOException e) {
           continue;
         }
+        boolean combined =
+            key.equals("formatStreams")
+                || type.contains("mp4a")
+                || type.contains("opus")
+                || type.contains("vorbis");
+        if (!combined && (audio == null || audio.equals(url))) continue;
         if (!urls.add(url)) continue;
         int height = f.optInt("height");
         if (height <= 0) {
@@ -89,7 +124,7 @@ final class VideoSources {
             type.contains("av01")
                 ? 3
                 : type.contains("avc1") ? 0 : mime.equals("video/mp4") ? 1 : 2;
-        result.add(new Clip(url, height, codec));
+        result.add(new Clip(url, height, codec, combined ? null : audio));
       }
     }
     return result;
@@ -101,8 +136,14 @@ final class VideoSources {
     List<Clip> options = new ArrayList<>();
     for (Clip c : clips) if (preferred == AUTO || c.height == preferred) options.add(c);
     options.sort(
-        Comparator.<Clip>comparingInt(
-                c -> c.height == 0 ? 10000 : c.height > target ? c.height : -c.height)
+        Comparator.<Clip>comparingInt(c -> c.height == 0 ? 2 : c.height > target ? 1 : 0)
+            // Prefer a single MP4 with sound over two requests on a constrained connection.
+            .thenComparingInt(
+                c ->
+                    c.height <= target && c.height >= 360 && c.soundtrack == null && c.priority < 2
+                        ? 0
+                        : 1)
+            .thenComparingInt(c -> c.height > target ? c.height : -c.height)
             .thenComparingInt(c -> c.priority));
     if (preferred != AUTO) return options;
     List<Clip> first = new ArrayList<>(), extra = new ArrayList<>();

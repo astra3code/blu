@@ -68,8 +68,95 @@ public final class Playback extends Service {
     return new Connection();
   }
 
+  // Exactly one transport owns the clock and sound. Media buttons, focus and the sleep timer
+  // keep using the same session while the foreground dialog owns the video decoder.
+  interface Video {
+    int position();
+
+    void seek(int ms);
+
+    void setPlaying(boolean play);
+
+    void clear();
+
+    void retry();
+  }
+
+  private Video video;
+  private boolean bufferingVideo, failedVideo, resumeVideo;
+  private int heldPosition = -1;
+
+  boolean owns(Video output) {
+    return video == output;
+  }
+
+  void enterVideo(Video output) {
+    int at = loading ? resumeAt : position();
+    int length = duration;
+    boolean start = active() || error != null;
+    // Cancel outstanding lookups and release audio, including its network connection.
+    release();
+    video = output;
+    duration = length;
+    error = null;
+    bufferingVideo = true;
+    output.seek(at);
+    if (start) play();
+    else publish();
+  }
+
+  void videoWaiting(Video output, boolean waiting, int length) {
+    if (!owns(output)) return;
+    if (length > 0) duration = length;
+    bufferingVideo = waiting;
+    if (failedVideo) {
+      failedVideo = false;
+      if (resumeVideo) play();
+      resumeVideo = false;
+    }
+    publish();
+  }
+
+  void videoFailed(Video output) {
+    if (!owns(output)) return;
+    resumeVideo = playing;
+    failedVideo = true;
+    bufferingVideo = false;
+    pauseInternal(false);
+  }
+
+  void leaveVideo(Video output) {
+    if (!owns(output)) return;
+    int at = position(), length = duration;
+    boolean start = playing || (failedVideo && resumeVideo);
+    release();
+    if (track == null || queue.isEmpty()) {
+      sound.abandonAudioFocusRequest(focus);
+      return;
+    }
+    if (start) select(index, at);
+    else {
+      sound.abandonAudioFocusRequest(focus);
+      heldPosition = at;
+      duration = length;
+      publish();
+    }
+  }
+
+  void videoEnded(Video output) {
+    if (!owns(output)) return;
+    release();
+    db.position(track, 0);
+    int next = afterCompletion();
+    if (next >= 0) select(next);
+    else {
+      sound.abandonAudioFocusRequest(focus);
+      publish();
+    }
+  }
+
   boolean isPlaying() {
-    return playing;
+    return playing && !bufferingVideo;
   }
 
   boolean active() {
@@ -77,6 +164,8 @@ public final class Playback extends Service {
   }
 
   int position() {
+    if (video != null) return video.position();
+    if (heldPosition >= 0) return heldPosition;
     if (!ready || media == null) return 0;
     try {
       return media.getCurrentPosition();
@@ -89,7 +178,7 @@ public final class Playback extends Service {
       new BroadcastReceiver() {
         @Override
         public void onReceive(Context c, Intent i) {
-          if (active()) pause();
+          if (active() || resumeVideo) pause();
         }
       };
 
@@ -193,7 +282,10 @@ public final class Playback extends Service {
         .setSmallIcon(R.drawable.sound)
         .setLargeIcon(artwork)
         .setContentTitle(track.title)
-        .setContentText(loading ? getString(R.string.preparing) : track.artist)
+        .setContentText(
+            video != null && bufferingVideo
+                ? getString(R.string.video_loading)
+                : loading ? getString(R.string.preparing) : track.artist)
         .setOnlyAlertOnce(true)
         .setOngoing(active())
         .setContentIntent(openApp(this))
@@ -217,7 +309,7 @@ public final class Playback extends Service {
 
   private void publish() {
     int state =
-        loading
+        loading || (bufferingVideo && playing)
             ? PlaybackState.STATE_BUFFERING
             : playing
                 ? PlaybackState.STATE_PLAYING
@@ -226,7 +318,7 @@ public final class Playback extends Service {
                     : error != null ? PlaybackState.STATE_ERROR : PlaybackState.STATE_PAUSED;
     session.setPlaybackState(
         new PlaybackState.Builder()
-            .setState(state, position(), playing ? 1f : 0f)
+            .setState(state, position(), isPlaying() ? 1f : 0f)
             .setActions(
                 PlaybackState.ACTION_PLAY_PAUSE
                     | PlaybackState.ACTION_PLAY
@@ -346,6 +438,10 @@ public final class Playback extends Service {
   }
 
   private void select(int selected) {
+    select(selected, -1);
+  }
+
+  private void select(int selected, int offset) {
     release();
     index = selected;
     track = queue.get(index);
@@ -354,7 +450,7 @@ public final class Playback extends Service {
     error = null;
     opens = 0;
     recovering = false;
-    resumeAt = db.position(track);
+    resumeAt = offset >= 0 ? offset : db.position(track);
     loading = true;
     startService(new Intent(this, Playback.class));
     publish();
@@ -438,7 +534,7 @@ public final class Playback extends Service {
             ready = true;
             profile.attach(p.getAudioSessionId());
             duration = Math.max(0, p.getDuration());
-            if (resumeAt > 0 && resumeAt < duration - 2000) p.seekTo(resumeAt);
+            if (resumeAt > 0 && resumeAt < duration) p.seekTo(resumeAt, MediaPlayer.SEEK_CLOSEST);
             loading = false;
             play();
           });
@@ -528,8 +624,13 @@ public final class Playback extends Service {
 
   void play() {
     if (track == null || playing || loading) return;
-    if (!ready) {
-      select(index);
+    if (video != null && failedVideo) {
+      resumeVideo = true;
+      video.retry();
+      return;
+    }
+    if (video == null && !ready) {
+      select(index, heldPosition);
       return;
     }
     resume = false;
@@ -537,6 +638,11 @@ public final class Playback extends Service {
     publish();
     if (sound.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
       pause();
+      return;
+    }
+    if (video != null) {
+      video.setPlaying(true);
+      main.postDelayed(checkpoint, 10000);
       return;
     }
     try {
@@ -561,17 +667,26 @@ public final class Playback extends Service {
       };
 
   private void save() {
-    if (ready && duration > 0 && db.prefs.getBoolean("history", true))
-      db.position(track, position());
+    if ((ready || video != null || heldPosition >= 0)
+        && duration > 0
+        && db.prefs.getBoolean("history", true)) db.position(track, position());
   }
 
   void seek(int ms) {
+    if (video != null || heldPosition >= 0) {
+      int target = Math.max(0, Math.min(ms, duration));
+      if (video != null) video.seek(target);
+      else heldPosition = target;
+      publish();
+      return;
+    }
     if (!ready) return;
     media.seekTo(Math.max(0, Math.min(ms, duration)));
     publish();
   }
 
   void pause() {
+    resumeVideo = false;
     pauseInternal(false);
   }
 
@@ -579,7 +694,8 @@ public final class Playback extends Service {
     if (track == null) return;
     if (loading) release();
     if (playing) {
-      media.pause();
+      if (video != null) video.setPlaying(false);
+      else media.pause();
       save();
       playing = false;
       main.removeCallbacks(checkpoint);
@@ -596,6 +712,11 @@ public final class Playback extends Service {
     if (request != null) request.cancel(true);
     main.removeCallbacks(checkpoint);
     save();
+    Video old = video;
+    video = null;
+    if (old != null) old.clear();
+    heldPosition = -1;
+    bufferingVideo = failedVideo = resumeVideo = false;
     closeDecoder();
     loading = false;
   }
